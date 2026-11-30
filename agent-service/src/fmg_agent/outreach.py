@@ -8,7 +8,14 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header, Request
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+    ValidationError,
+)
 from sqlalchemy import JSON, ForeignKey, String, UniqueConstraint, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column, defer, load_only
@@ -62,14 +69,82 @@ class RecipientInput(BaseModel):
         return email_address(value)
 
 
+class CustomTemplateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    subject: str = Field(min_length=1, max_length=998)
+    text: str = Field(min_length=1, max_length=50000)
+
+    @model_validator(mode="after")
+    def validate_template(self):
+        from string import Template
+
+        if not self.subject.strip() or not self.text.strip():
+            raise ValueError("Custom subject and text must not be blank.")
+        if any(ord(c) < 32 or ord(c) == 127 for c in self.subject):
+            raise ValueError("Subject must not contain control characters.")
+        for value in (self.subject, self.text):
+            if not Template(value).is_valid():
+                raise ValueError(
+                    "Use ${variable} placeholders; escape literal dollars as $$."
+                )
+        if len(self.variable_names()) > 50:
+            raise ValueError("Use at most 50 custom template variables.")
+        return self
+
+    def variable_names(self):
+        from string import Template
+
+        return sorted(
+            set(
+                Template(self.subject).get_identifiers()
+                + Template(self.text).get_identifiers()
+            )
+        )
+
+    def definition(self):
+        return {
+            "id": "custom-message",
+            "version": "1",
+            "custom_template": True,
+            "subject": self.subject,
+            "text": self.text,
+            "variables": {
+                name: {"type": "text", "required": True}
+                for name in self.variable_names()
+            },
+        }
+
+
 class TaskInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mailbox_id: str | None = Field(default=None, max_length=40)
     name: str = Field(min_length=1, max_length=200)
-    template_id: str = Field(max_length=100)
-    template_version: str = Field(max_length=40)
+    template_id: str | None = Field(default=None, max_length=100)
+    template_version: str | None = Field(default=None, max_length=40)
+    custom_template: CustomTemplateInput | None = None
     body_format: Literal["plain_text", "markdown"] = "plain_text"
     recipients: list[RecipientInput] = Field(min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def template_choice(self):
+        if self.custom_template is not None:
+            if (
+                not self.mailbox_id
+                or not self.mailbox_id.strip()
+                or self.template_id is not None
+                or self.template_version is not None
+            ):
+                raise ValueError(
+                    "Custom templates require mailbox_id and no registered template selection."
+                )
+            for recipient in self.recipients:
+                if any(len(value) > 3000 for value in recipient.variables.values()):
+                    raise ValueError(
+                        "Custom template variable values must be at most 3000 characters."
+                    )
+        elif not self.template_id or not self.template_version:
+            raise ValueError("Select a versioned template or provide custom_template.")
+        return self
 
 
 class Approval(BaseModel):
@@ -301,9 +376,13 @@ def create_task(
     sessions = request.app.state.sessions
     registry = request.app.state.mailboxes.current()
     payload = body.model_dump()
+    if body.custom_template is None:
+        payload.pop("custom_template")
     if body.body_format == "plain_text":
         payload.pop("body_format")
-    legacy_payload = {key: value for key, value in payload.items() if key != "mailbox_id"}
+    legacy_payload = {
+        key: value for key, value in payload.items() if key != "mailbox_id"
+    }
     legacy_fingerprint = digest(json.dumps(legacy_payload, sort_keys=True))
 
     def selected():
@@ -345,11 +424,16 @@ def create_task(
         profile = selected()
         from .email.templates import check_mailbox_template
 
-        check_mailbox_template(profile, body.template_id)
+        if body.custom_template is None:
+            check_mailbox_template(profile, body.template_id)
         from .email.identity import register_identities
 
         register_identities(session, registry)
-        definition = get_template(body.template_id, body.template_version)
+        definition = (
+            body.custom_template.definition()
+            if body.custom_template
+            else get_template(body.template_id, body.template_version)
+        )
         task = OutreachTask(
             id=str(uuid4()),
             token_id=principal.id,
@@ -373,13 +457,7 @@ def create_task(
             return result(request, view(sessions, old.id, principal.id))
         seen = set()
         for entry in body.recipients:
-            validated = PreviewRequest(
-                template_id=body.template_id,
-                template_version=body.template_version,
-                to=entry.to,
-                variables=entry.variables,
-            )
-            identity = validated.to.casefold()
+            identity = entry.to.casefold()
             if identity in seen:
                 raise ApiError(
                     422,
@@ -389,10 +467,27 @@ def create_task(
             seen.add(identity)
             from .email.formatting import format_body
 
-            message = format_body(render_template(definition, validated.variables), body.body_format)
+            rendered = render_template(definition, entry.variables)
+            if body.custom_template is not None:
+                # Apply the same final subject/body limits as individual custom mail.
+                try:
+                    PreviewRequest(
+                        mailbox_id=profile.id,
+                        to=entry.to,
+                        subject=rendered["subject"],
+                        text=rendered["text"],
+                    )
+                except ValidationError:
+                    raise ApiError(
+                        422,
+                        "custom_template_invalid",
+                        "Rendered custom subject or body exceeds limits or contains invalid characters.",
+                    ) from None
+                rendered["custom_message"] = True
+            message = format_body(rendered, body.body_format)
             message.update(
                 {
-                    "to": validated.to,
+                    "to": entry.to,
                     "from": profile.smtp_from or None,
                     "from_name": profile.display_name,
                 }
@@ -401,8 +496,8 @@ def create_task(
                 id=str(uuid4()),
                 token_id=principal.id,
                 mailbox_id=profile.id,
-                template_id=body.template_id,
-                template_version=body.template_version,
+                template_id=definition["id"],
+                template_version=definition["version"],
                 message=message,
             )
             session.add(preview)
@@ -518,7 +613,6 @@ def start_task(
         if task.state in {"awaiting_approval", "blocked"}:
             from .email.safety import check
             from .email.identity import preview_mailbox
-            from .email.templates import check_mailbox_template
 
             registry = request.app.state.mailboxes.current()
             if task.mailbox_id is None:
@@ -545,7 +639,9 @@ def start_task(
                         "Task and preview mailbox identities differ.",
                     )
                 profile = preview_mailbox(session, preview, registry)
-                check_mailbox_template(profile, preview.template_id, status_code=409)
+                from .email.replies import check_frozen_template
+
+                check_frozen_template(profile, preview, status_code=409)
                 if preview.message.get("format") not in {
                     "plain_text",
                     "rich_text",

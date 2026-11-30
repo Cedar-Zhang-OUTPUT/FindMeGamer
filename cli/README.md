@@ -262,3 +262,30 @@ fmg email receipt --idempotency-key UNIQUE_KEY
 ```
 
 A preview is not permission to send. On a connection failure, reconcile with the original idempotency key; never create a replacement to retry an uncertain send. `unknown` requires investigation. Mailbox holds, invalid-recipient protection, pacing and Sent-copy reporting still apply. Custom mail starts a new conversation; to reply in an existing conversation use `reply-preview --reply-id` instead. This input is for individual previews, not outreach tasks. Do not replace approved campaign template wording with custom content without user instruction.
+
+## Custom batch templates
+
+For explicitly requested custom batch wording, use `custom_template: {"subject": "...", "text": "..."}` instead of `template_id` / `template_version`. Select an enabled `mailbox_id` explicitly. Use `${creator_name}` (or other named placeholders) with each recipient's `variables`; literal dollar signs must be escaped as `$$`. No-variable templates are supported with `variables: {}`. Variables are required when referenced, extra keys are rejected, and substitution does not execute expressions. Max 50 distinct variables, 3000 characters per value; rendered subject/body limits are 998/50000 characters. Optional `body_format: "markdown"` enables bold, highlights and strikethrough.
+
+```json
+{
+  "name": "Demo follow-up",
+  "mailbox_id": "second",
+  "custom_template": {
+    "subject": "Demo access for ${creator_name}",
+    "text": "Hi **${creator_name}**,\n\nYour demo code is ==${demo_code}==."
+  },
+  "body_format": "markdown",
+  "recipients": [
+    {"creator_id": "creator-123", "to": "creator@example.com", "variables": {"creator_name": "Alex", "demo_code": "EXAMPLE-CODE"}}
+  ]
+}
+```
+
+```sh
+fmg outreach task create --input batch.json --idempotency-key UNIQUE_TASK_KEY
+fmg outreach task get TASK_ID
+fmg outreach task start TASK_ID --revision REVIEWED_REVISION --confirm
+```
+
+Creation freezes the template and every rendered email; it does not send. Review every recipient, sender, subject and rendered body and obtain approval for that exact revision before starting. These are new conversations; use `reply-preview` for threaded responses. Do not rewrite fixed campaign templates without user instruction. Existing tasks are unchanged. Changing any custom template text or variables under the same creation key returns a conflict; never change the key simply to retry a disconnected request. Reconcile existing tasks/receipts first, especially `unknown` or in-flight sends. Mailbox holds, pacing and bounce monitoring continue to apply. This feature requires the custom-batch backend and matching updated CLI.

@@ -57,7 +57,8 @@ func runOutreach(ctx context.Context, args []string, out, diagnostics io.Writer)
 		if err != nil || len(raw) > 8*1024*1024 || json.Unmarshal(raw, &object) != nil || object == nil {
 			return writeError(diagnostics, errors.New("task input must be a JSON object up to 8 MiB"))
 		}
-		if err := selection.merge(flags, object); err != nil {
+		_, custom := object["custom_template"]
+		if err := selection.mergeMode(flags, object, custom); err != nil {
 			return writeError(diagnostics, err)
 		}
 		body, key, method = object, *idempotency, http.MethodPost

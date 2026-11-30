@@ -95,3 +95,30 @@ For compatibility and explicit user requests to investigate replies, full task q
 `stats.reply_rate` counts recipients with human replies among SMTP-accepted rows, divided by SMTP-accepted rows; null with no accepted rows. Unknown deliveries and their replies are retained but excluded. Multiple replies from one recipient count once. Monitor status is separate: `monitoring.state` may be active, waiting, not_configured, stale or error. If not active, label counts incomplete; do not conclude nobody replied. An administrator must configure IMAP separately from SMTP; never place mailbox secrets in artifacts.
 
 Usage is attributed to the creation run ID; query it after sending completes. SMTP monetary cost remains unknown unless configured pricing exists.
+
+## Custom batch templates
+
+For explicitly requested custom batch wording, use `custom_template: {"subject": "...", "text": "..."}` instead of `template_id` / `template_version`. Select an enabled `mailbox_id` explicitly. Use `${creator_name}` (or other named placeholders) with each recipient's `variables`; literal dollar signs must be escaped as `$$`. No-variable templates are supported with `variables: {}`. Variables are required when referenced, extra keys are rejected, and substitution does not execute expressions. Max 50 distinct variables, 3000 characters per value; rendered subject/body limits are 998/50000 characters. Optional `body_format: "markdown"` enables bold, highlights and strikethrough.
+
+```json
+{
+  "name": "Demo follow-up",
+  "mailbox_id": "second",
+  "custom_template": {
+    "subject": "Demo access for ${creator_name}",
+    "text": "Hi **${creator_name}**,\n\nYour demo code is ==${demo_code}==."
+  },
+  "body_format": "markdown",
+  "recipients": [
+    {"creator_id": "creator-123", "to": "creator@example.com", "variables": {"creator_name": "Alex", "demo_code": "EXAMPLE-CODE"}}
+  ]
+}
+```
+
+```sh
+fmg outreach task create --input batch.json --idempotency-key UNIQUE_TASK_KEY
+fmg outreach task get TASK_ID
+fmg outreach task start TASK_ID --revision REVIEWED_REVISION --confirm
+```
+
+Creation freezes the template and every rendered email; it does not send. Review every recipient, sender, subject and rendered body and obtain approval for that exact revision before starting. These are new conversations; use `reply-preview` for threaded responses. Do not rewrite fixed campaign templates without user instruction. Existing tasks are unchanged. Changing any custom template text or variables under the same creation key returns a conflict; never change the key simply to retry a disconnected request. Reconcile existing tasks/receipts first, especially `unknown` or in-flight sends. Mailbox holds, pacing and bounce monitoring continue to apply. This feature requires the custom-batch backend and matching updated CLI.

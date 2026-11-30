@@ -3,6 +3,9 @@ name: fmg-api
 description: Use when calling the company fmg CLI for YouTube, X, Twitch, Steam, business email enrichment, individual emails, batch outreach tasks, Inbox or Sent folders, mailbox replies, API usage, or maintaining the FMG invitation and reply CRM in Feishu.
 ---
 
+**Custom batch templates:** when explicitly requested, `outreach task create` accepts `custom_template` with `subject` and `text`, explicit `mailbox_id`, and each recipient’s `variables`. Omit registered template fields. Use `${name}` placeholders and `$$` for literal dollars; `body_format: "markdown"` is optional. Review all frozen drafts, then obtain approval for the exact revision before `task start --confirm`. Do not auto-start, replace campaign wording without permission, or recreate uncertain sends with a new key. Existing protection and pacing apply. Requires the custom-batch backend and updated CLI; see the fmg-api outreach reference for the JSON example.
+
+
 **Custom email (0.8.11):** for a user-requested new email to a specified recipient, use `email preview --input FILE` with explicit `mailbox_id`, `to`, `subject`, `text`, and optional `body_format: "markdown"`. Omit template fields/variables. Review the frozen sender, recipient and full content, then obtain approval and use `email send --preview-id ... --confirm --idempotency-key ...`. Existing mailbox protections and pacing still apply. Query the original key after disconnects; never automatically resend `unknown`. Use `reply-preview` for an existing conversation. Custom content does not authorize rewriting fixed campaign templates. Requires backend/CLI 0.8.11 or newer.
 
 

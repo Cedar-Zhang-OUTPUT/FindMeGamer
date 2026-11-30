@@ -75,3 +75,30 @@ func TestOutreachLegacyGetStillRequestsFullDetails(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestCustomBatchTemplateSelection(t *testing.T) {
+	calls := 0
+	setup(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		custom, ok := body["custom_template"].(map[string]any)
+		if !ok || custom["subject"] != "Hi ${name}" || body["mailbox_id"] != "second" || body["template_id"] != nil {
+			t.Error(body)
+		}
+		w.Write([]byte(`{"data":{"id":"custom-batch"},"meta":{}}`))
+	})
+	input := filepath.Join(t.TempDir(), "custom-batch.json")
+	os.WriteFile(input, []byte(`{"name":"Launch","custom_template":{"subject":"Hi ${name}","text":"**Hello**"},"body_format":"markdown","recipients":[]}`), 0600)
+	var out, diagnostics bytes.Buffer
+	args := []string{"outreach", "task", "create", "--input", input, "--idempotency-key", "custom-key", "--mailbox", "second"}
+	if code := Run(args, strings.NewReader(""), &out, &diagnostics); code != 0 {
+		t.Fatal(code, diagnostics.String())
+	}
+	if code := Run(append(args, "--template", "thieves-outreach"), strings.NewReader(""), &out, &diagnostics); code != 2 {
+		t.Fatal("mixed template allowed")
+	}
+	if calls != 1 {
+		t.Fatal(calls)
+	}
+}
