@@ -15,6 +15,21 @@ All mailboxes and Agents share 500 transport attempts per Beijing calendar day (
 
 When the budget is exhausted, honor the server's next-day retry time and retain the original task and idempotency keys. Do not switch mailboxes, clone tasks or create new keys to bypass it. Midnight does not clear authentication, provider or administrator holds. The existing server-selected 8/9/10 second pacing still applies.
 
+## Mandatory company identity and postal address
+
+The user requires every outgoing message from every mailbox to visibly contain this exact company name and full postal address, including individual sends, fixed/custom templates, batch recipients, replies and retry drafts:
+
+```text
+HONG KONG SHICHU CULTURE TECHNOLOGY CO., LIMITED
+Unit 127, Room 701, 7/F, Tower B, New Mandarin Plaza, 14 Science Museum Road, Tsim Sha Tsui, Kowloon, Hong Kong
+```
+
+Place it in the current message's closing/signature above the server-generated unsubscribe footer. Preserve the wording; line wrapping is allowed. It must be visible in the plain-text body and in HTML when present, not only in quoted history, an attachment, an image or hidden markup. Do not append duplicates when the complete block is already present.
+
+For Agent-authored custom drafts, include the block before requesting a preview. Check every recipient's complete frozen preview before sending or starting a batch; do not assume a template name or `send_ready=true` proves that this information is present. If a registered template or frozen preview lacks the block, stop that send and arrange a compliant template/new preview and approval. Do not bypass this check by switching template type or editing an approved snapshot. Reconcile sent, unknown and in-flight recipients before replacing any draft; this requirement does not authorize replaying them.
+
+This is an Agent-maintained content requirement. The current backend automatically appends unsubscribe content, but does not automatically append or enforce this postal address. Keep the company block and unsubscribe footer together; neither replaces the other.
+
 ## Mandatory unsubscribe
 
 Every new preview includes a visible unsubscribe footer in plain text and, when present, HTML, plus mail-client one-click unsubscribe headers. This includes fixed templates, custom text, batch drafts and replies. Review the complete frozen preview, including footer, before obtaining sending approval. Never remove or replace the footer or alter the MIME headers.

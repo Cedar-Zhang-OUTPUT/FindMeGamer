@@ -3,6 +3,8 @@ name: fmg-api
 description: Use when calling the company fmg CLI for YouTube, X, Twitch, Steam, business email enrichment, individual emails, batch outreach tasks, Inbox or Sent folders, mailbox replies, API usage, or maintaining the FMG invitation and reply CRM in Feishu.
 ---
 
+**Required company postal address:** every outgoing message from every mailbox—including fixed/custom templates, batch outreach and replies—must visibly include the company name and full postal address specified in the installed fmg-api `references/delivery-policy.md`. Check the complete frozen plain-text and HTML preview before sending; missing details block sending. This is an Agent rule, not automatic server insertion.
+
 **Delivery protection and unsubscribe:** before sending, read the installed fmg-api `references/delivery-policy.md` and run `fmg email delivery-policy`. All mailboxes/Agents share 500 transport attempts per Beijing day, including replies and retries. Every new preview must include the server-generated unsubscribe footer; legacy drafts require fresh approval. Respect global suppression, sender/provider holds and server retry times; never bypass them by switching mailboxes, cloning tasks or replacing keys. Unknown or provider-delayed sends must not be automatically resent. This requires the updated backend; unavailable policy checks block new sending.
 
 
