@@ -17,7 +17,18 @@ def rejection(code, raw):
     match = re.search(r"\b([245]\.\d{1,3}\.\d{1,3})\b", text)
     status = match[1] if match else ""
     invalid = status in {"5.1.1", "5.1.3"}
-    reputation = status.startswith(("4.7.", "5.7."))
+    # Enhanced policy status alone includes ordinary list access restrictions.
+    # Trip the sender only on explicit reputation evidence, never generic 5.7.1.
+    reputation = bool(
+        re.search(
+            r"\b(?:spam|unsolicited mail)\b|\btriggered our junk email filters\b|"
+            r"\bfound on one or more RBLs\b|\b(?:abusixdblblack|abusixip)\b|"
+            r"\b(?:listed|blocked|blacklisted)\s+(?:on|by|in)\s+(?:the\s+)?"
+            r"(?:Spamhaus|SpamCop|Abusix|RBL|DNSBL)\b",
+            text,
+            re.I,
+        )
+    )
     return {
         "provider": "smtp",
         "smtp_status": int(code),
@@ -89,7 +100,10 @@ def deliver(config, message, message_id):
             result["_sent_copy_mime"] = sent_copy
         return result
     except MailOAuthError as exc:
-        return {"state": "failed", "code": exc.code}
+        result = {"state": "failed", "code": exc.code}
+        if exc.smtp_status is not None:
+            result["diagnostics"] = {"provider": "smtp", "smtp_status": exc.smtp_status}
+        return result
     except smtplib.SMTPAuthenticationError:
         return {"state": "failed", "code": "smtp_authentication_rejected"}
     except smtplib.SMTPRecipientsRefused as exc:

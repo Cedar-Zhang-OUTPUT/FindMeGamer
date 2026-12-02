@@ -260,7 +260,9 @@ def test_smtp_and_admin_probe_reject_false_auth_success(
         {"from": MAILBOX, "to": "test@example.com", "subject": "Test", "text": "Test"},
         "test",
     )
-    assert result == {"state": "failed", "code": expected}
+    assert result["state"] == "failed" and result["code"] == expected
+    if expected == "smtp_mailbox_auth_disabled":
+        assert result["diagnostics"] == {"provider": "smtp", "smtp_status": 535}
     assert sent == []
     with pytest.raises(oauth.MailOAuthError, match=expected):
         admin.probe(MAILBOX, "old-access")

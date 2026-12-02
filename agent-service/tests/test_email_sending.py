@@ -29,13 +29,18 @@ def sending(tmp_path):
     )
     Base.metadata.create_all(app.state.engine)
     from fmg_agent.mail_runtime import set_runtime
+
     set_runtime(app.state.sessions, dispatch_enabled=True, send_enabled=True)
     with app.state.sessions() as session:
         owner = issue_token(session, label="owner", scopes=["email:send"])
         other = issue_token(session, label="other", scopes=["email:send"])
         read = issue_token(session, label="read", scopes=["read"])
+    import test_bounce_safety
+
+    test_bounce_safety.DSN_SESSIONS = app.state.sessions
     with TestClient(app) as client:
         yield app, client, owner, other, read
+    test_bounce_safety.DSN_SESSIONS = None
 
 
 def headers(token, key="send-one"):
@@ -67,6 +72,7 @@ def test_preview_works_without_smtp_but_send_does_not(sending):
     app, client, owner, _, _ = sending
     app.state.settings.smtp_host = ""
     from fmg_agent.mailboxes import MailboxRegistry
+
     app.state.mailboxes = MailboxRegistry.load(app.state.settings)
     response = preview(client, owner)
     assert response.status_code == 201
@@ -193,5 +199,6 @@ def test_sender_changes_require_new_preview(sending):
     data = preview(client, owner).json()["data"]
     app.state.settings.smtp_from = "different@example.com"
     from fmg_agent.mailboxes import MailboxRegistry
+
     app.state.mailboxes = MailboxRegistry.load(app.state.settings)
     assert send(client, owner, data["id"]).status_code == 409

@@ -132,6 +132,9 @@ def invalid_addresses(sender):
         .join(EmailPreview, EmailPreview.id == EmailSend.preview_id)
         .where(
             EmailReply.kind == "bounce",
+            EmailReply.diagnostics["recipient_verified"].as_boolean().is_(True),
+            func.lower(EmailReply.diagnostics["recipient"].as_string())
+            == func.lower(EmailPreview.message["to"].as_string()),
             func.lower(EmailPreview.message["from"].as_string()) == sender.casefold(),
             EmailPreview.message["to"].as_string().is_not(None),
             and_(

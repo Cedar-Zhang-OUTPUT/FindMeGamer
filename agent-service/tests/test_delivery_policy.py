@@ -571,8 +571,10 @@ def test_delayed_gmail_reputation_notice_holds_provider_without_retry(sending):
     assert response.json()["error"]["code"] == "email_provider_paused"
 
 
+@pytest.mark.parametrize("recipient_evidence", ["matched", "missing", "different"])
 def test_upgrade_preserves_history_and_backfills_beijing_budget_and_suppression(
     tmp_path,
+    recipient_evidence,
 ):
     from sqlalchemy import MetaData, create_engine
     from test_migrations import migrate
@@ -668,6 +670,18 @@ def test_upgrade_preserves_history_and_backfills_beijing_budget_and_suppression(
                     "action": "failed",
                     "category": "invalid_recipient",
                     "status": "5.1.1",
+                    **(
+                        {
+                            "recipient_verified": True,
+                            "recipient": (
+                                "invalid@example.com"
+                                if recipient_evidence == "matched"
+                                else "different@example.com"
+                            ),
+                        }
+                        if recipient_evidence != "missing"
+                        else {}
+                    ),
                 },
             ),
         )
@@ -696,13 +710,15 @@ def test_upgrade_preserves_history_and_backfills_beijing_budget_and_suppression(
             ).all()
         )
         assert usage == {"2026-12-02": 1, "2026-12-03": 2}
-        suppression = (
-            connection.execute(select(tables["email_suppressions"])).mappings().one()
+        suppressions = (
+            connection.execute(select(tables["email_suppressions"])).mappings().all()
         )
-        assert (suppression["recipient"], suppression["reason"]) == (
-            "invalid@example.com",
-            "invalid_recipient",
-        )
+        if recipient_evidence == "matched":
+            assert [(row["recipient"], row["reason"]) for row in suppressions] == [
+                ("invalid@example.com", "invalid_recipient")
+            ]
+        else:
+            assert suppressions == []
         retry = (
             connection.execute(select(tables["email_bounce_retries"])).mappings().one()
         )

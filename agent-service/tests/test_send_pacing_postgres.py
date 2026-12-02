@@ -47,15 +47,22 @@ def pg_sending():
         )
         app = create_app(config)
         from fmg_agent.mail_runtime import set_runtime
+
         set_runtime(app.state.sessions, dispatch_enabled=True, send_enabled=True)
         with app.state.sessions() as session:
             owner = issue_token(
                 session, label="offline-pacing-test", scopes=["email:send"]
             )
+        import test_bounce_safety
+
+        test_bounce_safety.DSN_SESSIONS = app.state.sessions
         with TestClient(app) as client:
             yield app, client, owner
     finally:
         if app:
+            import test_bounce_safety
+
+            test_bounce_safety.DSN_SESSIONS = None
             app.state.engine.dispose()
         with engine.begin() as connection:
             connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))

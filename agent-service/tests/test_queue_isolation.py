@@ -11,7 +11,7 @@ def test_worker_routes_and_concurrency(tmp_path):
     from fmg_agent.config import Settings
 
     for role, mailbox, queue, concurrency in [
-        ("enrichment", None, "fmg_enrichment", 4),
+        ("enrichment", None, "fmg_enrichment", 10),
         ("mail", "alpha", "fmg_mail.alpha", 2),
         ("mail", "beta", "fmg_mail.beta", 2),
     ]:

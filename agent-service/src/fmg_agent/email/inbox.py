@@ -130,12 +130,46 @@ def delivery_status_parts(message):
     ]
 
 
-def delivery_diagnostics(message):
+def delivery_diagnostics(message, recipient=None):
     """Read machine-readable DSNs only, not quoted prose in ordinary replies."""
+    candidates = []
     for part in delivery_status_parts(message):
         for block in part.get_payload() if isinstance(part.get_payload(), list) else []:
             action = str(block.get("Action", "")).lower()
             if not action:
+                continue
+            if (
+                len(block.get_all("Action", [])) != 1
+                or len(block.get_all("Status", [])) != 1
+                or len(block.get_all("Diagnostic-Code", [])) > 1
+            ):
+                continue
+
+            def address_field(name):
+                values = block.get_all(name, [])
+                if len(values) != 1:
+                    return None
+                kind, separator, address = str(values[0]).partition(";")
+                if not separator or kind.strip().lower() != "rfc822":
+                    return None
+                from .sending import email_address
+
+                try:
+                    return email_address(address.strip()).casefold()
+                except ValueError:
+                    return None
+
+            final = address_field("Final-Recipient")
+            original = address_field("Original-Recipient")
+            verified = bool(
+                recipient
+                and final == recipient.casefold()
+                and (
+                    not block.get_all("Original-Recipient")
+                    or original == recipient.casefold()
+                )
+            )
+            if recipient and not verified:
                 continue
             status = str(block.get("Status", ""))
             diagnostic = str(block.get("Diagnostic-Code", ""))
@@ -175,14 +209,26 @@ def delivery_diagnostics(message):
                 category = "invalid_recipient"
             elif status == "5.2.2":
                 category = "mailbox_full"
-            return {
-                "action": action[:30],
-                "status": status[:20],
-                "category": category,
-                "diagnostic": diagnostic[:1000],
-                **({"blocklisted": True} if blocklisted else {}),
-            }
-    return None
+            candidates.append(
+                {
+                    "recipient": final,
+                    "recipient_verified": verified,
+                    "action": action[:30],
+                    "status": status[:20],
+                    "category": category,
+                    "diagnostic": diagnostic[:1000],
+                    **({"blocklisted": True} if blocklisted else {}),
+                }
+            )
+    if recipient:
+        if len(candidates) == 1:
+            return candidates[0]
+        return {
+            "action": "notice",
+            "category": "delivery_notice",
+            "recipient_verified": False,
+        }
+    return candidates[0] if candidates else None
 
 
 def matching_send(session, message, *, mailbox_id: str):
@@ -239,6 +285,14 @@ def matching_send(session, message, *, mailbox_id: str):
             continue
         if not bounce and sender != preview.message["to"].casefold():
             continue
+        if bounce:
+            diagnostic = delivery_diagnostics(message, preview.message["to"])
+            kind = (
+                "bounce"
+                if diagnostic.get("recipient_verified")
+                and diagnostic.get("action") == "failed"
+                else "automatic"
+            )
         return row, kind, sender
     return None, kind, sender
 
@@ -276,7 +330,13 @@ def ingest(sessions, mailbox, validity, uid, raw, *, mailbox_id: str):
                 parser.feed(content)
                 content = "".join(parser.parts)
         now = datetime.now(timezone.utc)
-        diagnostic = delivery_diagnostics(message)
+        diagnostic = (
+            delivery_diagnostics(
+                message, session.get(EmailPreview, send.preview_id).message["to"]
+            )
+            if delivery_status_parts(message)
+            else None
+        )
         if kind == "human":
             from .threading import read_thread_headers
 
@@ -295,7 +355,7 @@ def ingest(sessions, mailbox, validity, uid, raw, *, mailbox_id: str):
         )
         try:
             session.flush()
-            if diagnostic and diagnostic.get("action"):
+            if diagnostic and diagnostic.get("recipient_verified"):
                 delivery_policy.observe(
                     session,
                     session.get(EmailPreview, send.preview_id).message,

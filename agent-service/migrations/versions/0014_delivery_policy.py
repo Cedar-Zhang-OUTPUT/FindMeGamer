@@ -36,7 +36,8 @@ def upgrade():
         sa.Column("recipient", sa.String(254), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     )
-    # Existing confirmed invalid recipients become global, independent of retention.
+    # Only recipient-verified evidence may become global. Legacy diagnostics without
+    # the affected recipient remain read-only; do not infer it from message ID.
     bind = op.get_bind()
     if bind.dialect.name == "postgresql":
         op.execute(
@@ -44,6 +45,8 @@ def upgrade():
           SELECT DISTINCT lower(p.message->>'to'), 'invalid_recipient', CURRENT_TIMESTAMP
           FROM email_replies r JOIN email_sends s ON s.id=r.send_id JOIN email_previews p ON p.id=s.preview_id
           WHERE r.kind='bounce' AND r.diagnostics->>'action'='failed'
+          AND r.diagnostics->>'recipient_verified'='true'
+          AND lower(r.diagnostics->>'recipient') = lower(p.message->>'to')
           AND (r.diagnostics->>'category'='invalid_recipient' OR r.diagnostics->>'status' IN ('5.1.1','5.1.3'))
           AND p.message->>'to' IS NOT NULL ON CONFLICT DO NOTHING"""
         )
@@ -53,6 +56,8 @@ def upgrade():
           SELECT DISTINCT lower(json_extract(p.message,'$.to')), 'invalid_recipient', CURRENT_TIMESTAMP
           FROM email_replies r JOIN email_sends s ON s.id=r.send_id JOIN email_previews p ON p.id=s.preview_id
           WHERE r.kind='bounce' AND json_extract(r.diagnostics,'$.action')='failed'
+          AND json_extract(r.diagnostics,'$.recipient_verified')=1
+          AND lower(json_extract(r.diagnostics,'$.recipient')) = lower(json_extract(p.message,'$.to'))
           AND (json_extract(r.diagnostics,'$.category')='invalid_recipient' OR json_extract(r.diagnostics,'$.status') IN ('5.1.1','5.1.3'))
           AND json_extract(p.message,'$.to') IS NOT NULL"""
         )

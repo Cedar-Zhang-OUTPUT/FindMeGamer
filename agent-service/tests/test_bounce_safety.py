@@ -16,19 +16,31 @@ def start(client, owner, task):
     )
 
 
+DSN_SESSIONS = None
+
+
 def dsn(
     send_id,
     identity,
     status="5.7.520",
     diagnostic="550 5.7.520 Message blocked because it contains content identified as spam. AS(4810)",
     action="failed",
+    recipient=None,
 ):
+    if recipient is None and DSN_SESSIONS is not None:
+        from fmg_agent.email.models import EmailSend, EmailPreview
+
+        with DSN_SESSIONS() as session:
+            sent = session.get(EmailSend, send_id)
+            if sent:
+                recipient = session.get(EmailPreview, sent.preview_id).message["to"]
+    recipient = recipient or "creator@example.com"
     return (
         f"From: postmaster@outlook.com\r\nMessage-ID: <{identity}@outlook.com>\r\n"
         'Content-Type: multipart/report; report-type=delivery-status; boundary="dsn"\r\n\r\n'
         "--dsn\r\nContent-Type: text/plain\r\n\r\nDelivery notification\r\n"
         "--dsn\r\nContent-Type: message/delivery-status\r\n\r\nReporting-MTA: dns; outlook.com\r\n\r\n"
-        f"Action: {action}\r\nStatus: {status}\r\nDiagnostic-Code: smtp;{diagnostic}\r\n\r\n"
+        f"Final-Recipient: rfc822; {recipient}\r\nAction: {action}\r\nStatus: {status}\r\nDiagnostic-Code: smtp;{diagnostic}\r\n\r\n"
         "--dsn\r\nContent-Type: message/rfc822\r\n\r\n"
         f"Message-ID: <fmg-{send_id}@example.com>\r\n\r\n--dsn--\r\n"
     ).encode()

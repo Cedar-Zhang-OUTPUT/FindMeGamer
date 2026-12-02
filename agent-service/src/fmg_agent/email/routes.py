@@ -501,14 +501,20 @@ async def unsubscribe_post(token: str, request: Request):
     ):
         return Response(status_code=400)
     if re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
-        with request.app.state.sessions() as session:
-            policy.locked(session)
-            row = session.get(
-                policy.UnsubscribeToken, sha256(token.encode()).hexdigest()
-            )
-            if row:
-                policy.suppress(session, row.recipient, "unsubscribe")
-            session.commit()
+        from starlette.concurrency import run_in_threadpool
+
+        def apply_unsubscribe():
+            with request.app.state.sessions() as session:
+                # Tokens are immutable. Unknown tokens never contend on the global
+                # send mutex; verified requests serialize only the suppression write.
+                row = session.get(
+                    policy.UnsubscribeToken, sha256(token.encode()).hexdigest()
+                )
+                if row:
+                    policy.suppress(session, row.recipient, "unsubscribe")
+                    session.commit()
+
+        await run_in_threadpool(apply_unsubscribe)
     return HTMLResponse(
         '<!doctype html><html lang="en"><title>Unsubscribe</title><p>Your request has been processed. Future outreach will be stopped for valid links. Mail already in transit cannot be recalled.</p></html>',
         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},

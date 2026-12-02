@@ -29,8 +29,9 @@ GRAPH_ME = "https://graph.microsoft.com/v1.0/me?$select=id,mail,userPrincipalNam
 
 
 class MailOAuthError(Exception):
-    def __init__(self, code):
+    def __init__(self, code, *, smtp_status=None):
         self.code = code
+        self.smtp_status = smtp_status
         super().__init__(code)
 
 
@@ -88,8 +89,12 @@ def authenticate_smtp(connection, mailbox, token):
         )
     except smtplib.SMTPAuthenticationError as exc:
         if b"smtpclientauthentication is disabled" in exc.smtp_error.lower():
-            raise MailOAuthError("smtp_mailbox_auth_disabled") from None
-        raise MailOAuthError("smtp_authentication_rejected") from None
+            raise MailOAuthError(
+                "smtp_mailbox_auth_disabled", smtp_status=exc.smtp_code
+            ) from None
+        raise MailOAuthError(
+            "smtp_authentication_rejected", smtp_status=exc.smtp_code
+        ) from None
     if code != 235:
         raise MailOAuthError("smtp_authentication_rejected")
 

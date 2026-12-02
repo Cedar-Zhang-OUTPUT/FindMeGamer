@@ -592,7 +592,10 @@ class SendStore:
                 config.email_send_interval_seconds,
             )
             policy.observe(session, preview["message"], outcome.get("diagnostics"))
-            if outcome.get("code") == "smtp_authentication_rejected":
+            if outcome.get("code") in {
+                "smtp_authentication_rejected",
+                "smtp_mailbox_auth_disabled",
+            }:
                 safety.trip(session, config.smtp_from, "smtp_authentication_rejected")
             if outcome.get("code") == "graph_rate_limited":
                 safety.trip(session, config.smtp_from, "provider_rate_limited")
