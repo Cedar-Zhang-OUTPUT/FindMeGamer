@@ -354,7 +354,7 @@ def test_bounce_is_not_human_reply(sending):
     raw = (
         f'From: mailer-daemon@example.com\r\nMessage-ID: <bounce@example.com>\r\nContent-Type: multipart/report; boundary="dsn"\r\n\r\n'
         f"--dsn\r\nContent-Type: text/plain\r\n\r\nDelivery failed\r\n"
-        f"--dsn\r\nContent-Type: message/delivery-status\r\n\r\nAction: failed\r\n\r\n"
+        f"--dsn\r\nContent-Type: message/delivery-status\r\n\r\nFinal-Recipient: rfc822; {preview.message['to']}\r\nAction: failed\r\nStatus: 5.2.2\r\n\r\n"
         f"--dsn\r\nContent-Type: text/rfc822-headers\r\n\r\nMessage-ID: <fmg-{send.id}@example.com>\r\n\r\n--dsn--\r\n"
     ).encode()
     assert (

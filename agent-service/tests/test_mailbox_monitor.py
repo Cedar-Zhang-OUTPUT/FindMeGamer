@@ -185,7 +185,14 @@ def test_lost_leader_cannot_commit_blocked_scan(pg_sending, monkeypatch):
         def uid(self, action, *args):
             if action == "search":
                 return "OK", [b"1" if self.role == "old" else b"99"]
-            return "OK", [(b"header", dsn(sid, self.role).split(b"\r\n\r\n", 1)[0])]
+            return "OK", [
+                (
+                    b"header",
+                    dsn(sid, self.role, "4.2.0", "450 temporary mailbox failure").split(
+                        b"\r\n\r\n", 1
+                    )[0],
+                )
+            ]
 
         def logout(self):
             pass
@@ -194,7 +201,7 @@ def test_lost_leader_cannot_commit_blocked_scan(pg_sending, monkeypatch):
         if mailbox.role == "old":
             blocked.set()
             assert release_old.wait(10)
-        return dsn(sid, mailbox.role)
+        return dsn(sid, mailbox.role, "4.2.0", "450 temporary mailbox failure")
 
     def sync(sessions, settings, *, mailbox_id):
         role = current_thread().name

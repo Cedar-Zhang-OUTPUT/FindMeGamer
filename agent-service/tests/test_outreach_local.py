@@ -133,6 +133,7 @@ def test_local_cli_dashboard_and_smtp(tmp_path, smtp_server):
     from fmg_agent.outreach import pending, process_recipient
 
     config = configuration(tmp_path, smtp_server)
+    config.email_unsubscribe_base_url = "https://unsubscribe.example.com"
     app = create_app(config)
     Base.metadata.create_all(app.state.engine)
     from fmg_agent.mail_runtime import set_runtime
