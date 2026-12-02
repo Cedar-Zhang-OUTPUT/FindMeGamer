@@ -156,6 +156,7 @@ def test_matching_second_dsn_block_is_used_instead_of_first(sending):
     "text",
     [
         b"550 5.7.1 Distribution list restricted to approved senders",
+        b"550 5.7.1 <spam@example.org>: posting restricted to members",
         b"450 4.7.1 Message requires authentication for this recipient",
     ],
 )
@@ -242,7 +243,13 @@ def test_public_unsubscribe_db_runs_off_event_loop_and_unknown_token_never_locks
 
 @pytest.mark.parametrize(
     "text",
-    [b"550 5.7.1 Message blocked as spam", b"550 5.0.0 Sender listed on Spamhaus"],
+    [
+        b"550 5.7.1 Message blocked as spam",
+        b"550 5.7.520 Message blocked because it contains content identified as spam",
+        b"550 5.7.1 Message rejected due to spam",
+        b"550 5.7.1 Message flagged as spam",
+        b"550 5.0.0 Sender listed on Spamhaus",
+    ],
 )
 def test_explicit_smtp_reputation_evidence_still_pauses_sender(sending, text):
     from fmg_agent.email.smtp import rejection

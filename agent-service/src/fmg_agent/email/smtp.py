@@ -21,7 +21,12 @@ def rejection(code, raw):
     # Trip the sender only on explicit reputation evidence, never generic 5.7.1.
     reputation = bool(
         re.search(
-            r"\b(?:spam|unsolicited mail)\b|\btriggered our junk email filters\b|"
+            r"\b(?:blocked|rejected)\s+(?:as|for|due to|because of)\s+"
+            r"(?:suspected\s+)?(?:spam|unsolicited mail)\b|"
+            r"\b(?:identified|flagged|classified|detected|marked)\s+as\s+"
+            r"(?:spam|unsolicited mail)\b|"
+            r"\b(?:spam|unsolicited mail)\s+(?:detected|blocked|rejected)\b|"
+            r"\btriggered our junk email filters\b|"
             r"\bfound on one or more RBLs\b|\b(?:abusixdblblack|abusixip)\b|"
             r"\b(?:listed|blocked|blacklisted)\s+(?:on|by|in)\s+(?:the\s+)?"
             r"(?:Spamhaus|SpamCop|Abusix|RBL|DNSBL)\b",
