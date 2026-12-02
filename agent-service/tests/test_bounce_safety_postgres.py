@@ -71,7 +71,7 @@ def test_concurrent_retry_bounces_persist_hold_and_block_queued_sends(
             "junk",
             "1",
             i,
-            dsn(sid, f"initial-{i}"),
+            dsn(sid, f"initial-{i}", "4.2.0", "450 mailbox temporarily unavailable"),
             mailbox_id="ontologyplay",
         )
         advance(monkeypatch, retry_row(app, sid).due_at)
@@ -143,7 +143,12 @@ def test_concurrent_notice_and_retry_workers_make_one_child_and_one_send(
                     "junk",
                     "1",
                     i,
-                    dsn(sid, f"notice-{i}"),
+                    dsn(
+                        sid,
+                        f"notice-{i}",
+                        "4.2.0",
+                        "450 mailbox temporarily unavailable",
+                    ),
                     mailbox_id="ontologyplay",
                 ),
                 range(4),

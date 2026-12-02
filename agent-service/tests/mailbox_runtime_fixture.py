@@ -106,6 +106,7 @@ class Runtime:
                 if not key.startswith("FMG_AGENT_")
             },
             FMG_AGENT_DATABASE_URL=self.dsn,
+            FMG_AGENT_EMAIL_UNSUBSCRIBE_BASE_URL="https://unsubscribe.example.com",
             FMG_AGENT_BROKER_URL=self.broker,
             FMG_AGENT_MAILBOXES_FILE=str(self.profile_path),
             FMG_FIXTURE_PREFIX=self.prefix,

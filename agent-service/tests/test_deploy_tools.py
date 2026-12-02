@@ -24,6 +24,9 @@ def deployment_tool(name):
 def tool_environment(monkeypatch, app):
     monkeypatch.setenv("FMG_AGENT_DATABASE_URL", app.state.settings.database_url)
     monkeypatch.setenv("FMG_AGENT_SMTP_FROM", "publisher@example.com")
+    monkeypatch.setenv(
+        "FMG_AGENT_EMAIL_UNSUBSCRIBE_BASE_URL", "https://unsubscribe.example.com"
+    )
 
 
 @pytest.mark.postgres
@@ -594,7 +597,8 @@ def test_role_probe_refuses_unconfigured_enabled_mailbox(tmp_path, monkeypatch):
     monkeypatch.setenv("FMG_AGENT_ROLE_HEALTH_DIR", str(tmp_path))
     settings = Settings(
         email_unsubscribe_base_url="https://unsubscribe.example.com",
-        database_url="sqlite:///probe-only", smtp_from="publisher@example.com"
+        database_url="sqlite:///probe-only",
+        smtp_from="publisher@example.com",
     )
     role_health.record(settings, "mail", "ontologyplay")
     with pytest.raises(ValueError):
@@ -710,7 +714,8 @@ def test_role_artifact_rejects_changed_broker(tmp_path, monkeypatch):
     monkeypatch.setenv("FMG_AGENT_ROLE_HEALTH_DIR", str(tmp_path))
     settings = Settings(
         email_unsubscribe_base_url="https://unsubscribe.example.com",
-        database_url="sqlite:///local-artifact", broker_url="redis://localhost/14"
+        database_url="sqlite:///local-artifact",
+        broker_url="redis://localhost/14",
     )
     role_health.record(settings, "enrichment")
     changed = settings.model_copy(

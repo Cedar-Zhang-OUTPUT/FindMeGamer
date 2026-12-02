@@ -138,6 +138,7 @@ def test_cli_email_worker_restart(tmp_path, smtp_server):
                 FMG_AGENT_SMTP_ENCRYPTION="none",
                 FMG_AGENT_SMTP_ALLOW_INSECURE_LOOPBACK="true",
                 FMG_AGENT_SMTP_FROM="publisher@example.com",
+                FMG_AGENT_EMAIL_UNSUBSCRIBE_BASE_URL="https://unsubscribe.example.com",
                 FMG_AGENT_EMAIL_SEND_INTERVAL_SECONDS="0",
             )
             output = (tmp_path / f"worker-{role}-{phase}.log").open("w")
@@ -291,7 +292,7 @@ def test_cli_email_worker_restart(tmp_path, smtp_server):
         assert current["stats"]["sent"] == 2
         assert len(smtp_server.messages) == 4
         # The real restarted worker must discover a durable bounce retry, wait
-        # at least 30 seconds, and send the frozen snapshot only once.
+        # for the 15-minute deadline, and send the frozen snapshot only once.
         from fmg_agent.email.inbox import ingest
         from test_bounce_safety import dsn as delivery_report
 
@@ -308,15 +309,42 @@ def test_cli_email_worker_restart(tmp_path, smtp_server):
                 "junk",
                 "1",
                 1,
-                delivery_report(original_send, "worker-retry"),
+                delivery_report(
+                    original_send,
+                    "worker-retry",
+                    "4.2.0",
+                    "450 temporary mailbox failure",
+                    recipient="alice@example.com",
+                ),
                 mailbox_id="ontologyplay",
             )
             == "bounce"
         )
+        from datetime import datetime, timedelta, timezone
+        from fmg_agent.email.retries import pending_retries
+
+        with app.state.engine.connect() as conn:
+            due = conn.scalar(
+                text(
+                    "SELECT due_at FROM email_bounce_retries WHERE original_send_id=:id"
+                ),
+                {"id": original_send},
+            )
+        assert due >= datetime.now(timezone.utc) + timedelta(minutes=14)
+        assert pending_retries(app.state.sessions, mailbox_id="ontologyplay") == []
+        assert len(smtp_server.messages) == 4
         # Restart the mailbox consumer (enrichment is now a separate role).
         companion_processes[1].terminate()
         companion_processes[1].wait(timeout=15)
         companion_outputs[1].close()
+        # Isolated test clock: make the verified 15-minute schedule due without sleeping.
+        with app.state.engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE email_bounce_retries SET due_at=now() - interval '1 second' WHERE original_send_id=:id"
+                ),
+                {"id": original_send},
+            )
         companion_processes[1], companion_outputs[1] = start_worker("resume", "mail")
         deadline = time.monotonic() + 50
         while time.monotonic() < deadline:
@@ -325,11 +353,8 @@ def test_cli_email_worker_restart(tmp_path, smtp_server):
             ]
             if current["stats"]["retry_sent"] == 1:
                 break
-            if time.monotonic() - detected < 30:
-                assert len(smtp_server.messages) == 4
             time.sleep(0.25)
         assert current["stats"]["retry_sent"] == 1, current
-        assert time.monotonic() - detected >= 30
         assert current["state"] == "completed"
         assert len(smtp_server.messages) == 5
         receipt = cli("email", "receipt", original_send)

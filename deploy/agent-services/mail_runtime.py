@@ -219,7 +219,7 @@ def verify_roles(file, registry, challenge):
                     if role == "mail"
                     else ("fmg_enrichment" if role == "enrichment" else None)
                 ),
-                concurrency={"mail": 2, "enrichment": 4}.get(role),
+                concurrency={"mail": 2, "enrichment": 10}.get(role),
             )
         if any(report.get(k) != v for k, v in expected.items()):
             raise ValueError("Role target or identity mismatch")
