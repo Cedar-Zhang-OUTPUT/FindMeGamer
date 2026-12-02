@@ -10,4 +10,4 @@ User approved direct implementation on 2026-12-02; no additional design approval
 
 Rulings: use service-wide500 budget to cover both ontologyplay mailboxes; count reservations conservatively for crash safety. Cap is not a promise of recipient acceptance. Deployment must configure reachable HTTPS unsubscribe base and retain existing holds. Public POST must not log secret tokens/email or depend on browser cookies. Old templates remain readable, but cannot send without compliant newly approved footer.
 
-Ledger: backend implementer dispatched; CLI implementation underway.
+Ledger: implementation, CLI/Skills, migration and independent review completed. See ../agent-services/release-0.8.13.md for commits, passing checks, the isolated Linux-prefork test limitation and rollout prerequisites. Production untouched.
