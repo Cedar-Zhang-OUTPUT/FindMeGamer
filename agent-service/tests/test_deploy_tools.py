@@ -593,6 +593,7 @@ def test_role_probe_refuses_unconfigured_enabled_mailbox(tmp_path, monkeypatch):
 
     monkeypatch.setenv("FMG_AGENT_ROLE_HEALTH_DIR", str(tmp_path))
     settings = Settings(
+        email_unsubscribe_base_url="https://unsubscribe.example.com",
         database_url="sqlite:///probe-only", smtp_from="publisher@example.com"
     )
     role_health.record(settings, "mail", "ontologyplay")
@@ -708,6 +709,7 @@ def test_role_artifact_rejects_changed_broker(tmp_path, monkeypatch):
 
     monkeypatch.setenv("FMG_AGENT_ROLE_HEALTH_DIR", str(tmp_path))
     settings = Settings(
+        email_unsubscribe_base_url="https://unsubscribe.example.com",
         database_url="sqlite:///local-artifact", broker_url="redis://localhost/14"
     )
     role_health.record(settings, "enrichment")

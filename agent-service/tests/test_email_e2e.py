@@ -50,6 +50,7 @@ def test_cli_email_worker_restart(tmp_path, smtp_server):
         settings = Settings(
             twitch_client_id="",
             broker_url=os.environ["FMG_AGENT_TEST_REDIS_URL"],
+            email_unsubscribe_base_url="https://unsubscribe.example.com",
             database_url=engine.url.set(
                 query={"options": f"-c search_path={schema}"}
             ).render_as_string(hide_password=False),

@@ -22,6 +22,9 @@ class SenderSafety(Base):
 
 
 def locked(session, sender):
+    from . import policy
+
+    policy.locked(session)
     dialect = session.get_bind().dialect.name
     if dialect == "postgresql":
         from sqlalchemy.dialects.postgresql import insert
@@ -93,6 +96,27 @@ def trip(session, sender, reason, now=None):
         update(OutreachTask)
         .where(OutreachTask.state == "sending", OutreachTask.id.in_(active))
         .values(state="blocked")
+    )
+
+    session.execute(
+        update(EmailBounceRetry)
+        .where(
+            EmailBounceRetry.state == "queued",
+            EmailBounceRetry.preview_id.in_(
+                select(EmailPreview.id).where(
+                    func.lower(EmailPreview.message["from"].as_string())
+                    == sender.casefold()
+                )
+            ),
+        )
+        .values(
+            state="cancelled",
+            cancel_reason=(
+                "sender_blocklisted"
+                if reason == "outbound_spam_blocked"
+                else "email_sender_paused"
+            ),
+        )
     )
 
 

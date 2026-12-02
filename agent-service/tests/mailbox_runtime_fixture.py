@@ -81,6 +81,7 @@ class Runtime:
         self.profile_path = directory / "mailboxes.json"
         self.save_profiles()
         self.settings = Settings(
+            email_unsubscribe_base_url="https://unsubscribe.example.com",
             database_url=self.dsn,
             broker_url=self.broker,
             mailboxes_file=self.profile_path,

@@ -408,3 +408,108 @@ def retry(
 ):
     store = JobStore(request.app.state.sessions)
     return result(request, store.retry(job_id, principal.id))
+
+
+@router.get("/delivery-policy")
+def delivery_policy(
+    request: Request,
+    recipient: str | None = Query(default=None, max_length=254),
+    principal: Principal = Depends(require_scope("email:send")),
+):
+    from . import policy
+    from ..errors import ApiError
+
+    if recipient:
+        try:
+            recipient = email_address(recipient)
+        except ValueError:
+            raise ApiError(
+                422, "recipient_invalid", "Use one plain email address."
+            ) from None
+    with request.app.state.sessions() as session:
+        return result(request, policy.snapshot(session, recipient))
+
+
+@router.get("/unsubscribe/{token}")
+def unsubscribe_page(token: str):
+    from fastapi.responses import HTMLResponse
+
+    # Deliberately identical for valid, revoked, unknown and already-used tokens.
+    return HTMLResponse(
+        '<!doctype html><html lang="en"><meta name="referrer" content="no-referrer"><title>Unsubscribe</title><h1>Unsubscribe from future outreach</h1><form method="post"><button name="confirm" value="unsubscribe">Confirm unsubscribe</button></form></html>',
+        headers={
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+        },
+    )
+
+
+@router.post("/unsubscribe/{token}")
+async def unsubscribe_post(token: str, request: Request):
+    import re
+    from hashlib import sha256
+    from fastapi.responses import HTMLResponse, Response
+    from urllib.parse import parse_qs
+    from . import policy
+
+    # Stream with a strict bound even when Content-Length is absent or false.
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > 1024:
+            return Response(status_code=413)
+    try:
+        content_type = request.headers.get(
+            "content-type", "application/x-www-form-urlencoded"
+        )
+        if len(content_type) > 256 or any(c in content_type for c in "\r\n"):
+            return Response(status_code=400)
+        if content_type.split(";", 1)[0].strip().lower() == "multipart/form-data":
+            from email.parser import BytesParser
+            from email.policy import default
+
+            form = BytesParser(policy=default).parsebytes(
+                b"Content-Type: "
+                + content_type.encode("ascii")
+                + b"\r\n\r\n"
+                + bytes(body)
+            )
+            parts = list(form.iter_parts())
+            if form.defects or len(parts) != 1:
+                return Response(status_code=400)
+            part = parts[0]
+            if (
+                part.is_multipart()
+                or part.defects
+                or part.get_content_disposition() != "form-data"
+                or part.get_filename()
+            ):
+                return Response(status_code=400)
+            name = part.get_param("name", header="content-disposition")
+            value = (part.get_payload(decode=True) or b"").decode("ascii")
+            fields = {name: [value]}
+        else:
+            fields = parse_qs(
+                body.decode("ascii"), max_num_fields=4, strict_parsing=True
+            )
+    except (ValueError, UnicodeError):
+        return Response(status_code=400)
+    if fields not in (
+        {"List-Unsubscribe": ["One-Click"]},
+        {"confirm": ["unsubscribe"]},
+    ):
+        return Response(status_code=400)
+    if re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        with request.app.state.sessions() as session:
+            policy.locked(session)
+            row = session.get(
+                policy.UnsubscribeToken, sha256(token.encode()).hexdigest()
+            )
+            if row:
+                policy.suppress(session, row.recipient, "unsubscribe")
+            session.commit()
+    return HTMLResponse(
+        '<!doctype html><html lang="en"><title>Unsubscribe</title><p>Your request has been processed. Future outreach will be stopped for valid links. Mail already in transit cannot be recalled.</p></html>',
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )

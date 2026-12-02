@@ -9,6 +9,29 @@ from .microsoft import MailOAuthError, access_token, authenticate_smtp
 from .mime import build_message
 
 
+def rejection(code, raw):
+    """Retain only classification evidence, never raw provider prose/addresses."""
+    import re
+
+    text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
+    match = re.search(r"\b([245]\.\d{1,3}\.\d{1,3})\b", text)
+    status = match[1] if match else ""
+    invalid = status in {"5.1.1", "5.1.3"}
+    reputation = status.startswith(("4.7.", "5.7."))
+    return {
+        "provider": "smtp",
+        "smtp_status": int(code),
+        "action": "failed",
+        "status": status,
+        "category": (
+            "invalid_recipient"
+            if invalid
+            else "spam_blocked" if reputation else "delivery_failure"
+        ),
+        "diagnostic": "421 4.7.28" if status == "4.7.28" else "",
+    }
+
+
 def deliver(config, message, message_id):
     if config.smtp_allowed_recipients and message["to"].casefold() not in {
         address.casefold() for address in config.smtp_allowed_recipients
@@ -53,7 +76,12 @@ def deliver(config, message, message_id):
         attempting_data = True
         refusals = connection.send_message(mail, from_addr=sender, to_addrs=[recipient])
         if refusals:
-            return {"state": "failed", "code": "smtp_recipient_rejected"}
+            code, detail = next(iter(refusals.values()))
+            return {
+                "state": "failed",
+                "code": "smtp_recipient_rejected",
+                "diagnostics": rejection(code, detail),
+            }
         result = {"state": "sent", "code": None}
         if sent_copy is not None:
             # Internal only. SendStore never persists these bytes in diagnostics
@@ -64,9 +92,20 @@ def deliver(config, message, message_id):
         return {"state": "failed", "code": exc.code}
     except smtplib.SMTPAuthenticationError:
         return {"state": "failed", "code": "smtp_authentication_rejected"}
-    except smtplib.SMTPRecipientsRefused:
-        return {"state": "failed", "code": "smtp_recipient_rejected"}
-    except (smtplib.SMTPResponseException, smtplib.SMTPNotSupportedError):
+    except smtplib.SMTPRecipientsRefused as exc:
+        code, detail = next(iter(exc.recipients.values()), (550, b""))
+        return {
+            "state": "failed",
+            "code": "smtp_recipient_rejected",
+            "diagnostics": rejection(code, detail),
+        }
+    except smtplib.SMTPResponseException as exc:
+        return {
+            "state": "failed",
+            "code": "smtp_request_rejected",
+            "diagnostics": rejection(exc.smtp_code, exc.smtp_error),
+        }
+    except smtplib.SMTPNotSupportedError:
         # An explicit negative SMTP response is not an ambiguous acceptance.
         return {"state": "failed", "code": "smtp_request_rejected"}
     except Exception:

@@ -13,7 +13,7 @@ from .jobs import utcnow
 from .models import EmailPreview, EmailSend, EmailBounceRetry
 from .templates import get_template, render_template, check_mailbox_template
 from . import pacing
-from . import safety
+from . import safety, policy
 from ..mail_runtime import runtime_gate
 
 
@@ -138,6 +138,7 @@ class SendStore:
         )
         with self.sessions() as session:
             register_identities(session, registry)
+            message = policy.freeze(session, message, config)
             row = EmailPreview(
                 token_id=token_id,
                 mailbox_id=profile.id,
@@ -164,6 +165,7 @@ class SendStore:
                 from .replies import check_frozen_template
 
                 check_frozen_template(profile, row)
+                policy.require_frozen(session, row.message)
                 send_ready = registry._ready(profile)
                 from ..mail_runtime import MailRuntime
 
@@ -173,6 +175,11 @@ class SendStore:
                     and runtime
                     and runtime.send_enabled
                     and not safety.status(session, profile.smtp_from)["reason"]
+                    and not policy.suppression(session, row.message["to"])
+                    and session.get(
+                        policy.ProviderHold, policy.provider_for(row.message["to"])
+                    )
+                    is None
                     and not safety.recipient_invalid(
                         session, profile.smtp_from, row.message["to"]
                     )
@@ -431,6 +438,7 @@ class SendStore:
             existing = self._existing(session, token_id, preview_id, key)
             if existing is not None:
                 return existing
+            policy.check(session, preview["message"])
             from .retries import preflight
 
             retry, task_preview_id = preflight(session, preview_id, key)
@@ -518,6 +526,7 @@ class SendStore:
                     retry_after_seconds=retry_after,
                 )
             sent_at = utcnow()
+            policy.reserve(session, sent_at)
             row = EmailSend(
                 id=send_id,
                 token_id=token_id,
@@ -582,11 +591,27 @@ class SendStore:
                 utcnow(),
                 config.email_send_interval_seconds,
             )
+            policy.observe(session, preview["message"], outcome.get("diagnostics"))
+            if outcome.get("code") == "smtp_authentication_rejected":
+                safety.trip(session, config.smtp_from, "smtp_authentication_rejected")
             if outcome.get("code") == "graph_rate_limited":
                 safety.trip(session, config.smtp_from, "provider_rate_limited")
             from .retries import finish
 
             finish(session, preview_id, outcome, utcnow())
+            if (
+                outcome["state"] == "failed"
+                and outcome.get("diagnostics", {}).get("action") == "failed"
+            ):
+                from .retries import observe
+
+                session.flush()
+                observe(
+                    session,
+                    session.get(EmailSend, send_id),
+                    outcome["diagnostics"],
+                    utcnow(),
+                )
             session.commit()
         # Persist SMTP acceptance BEFORE IMAP. Archive errors must never turn
         # an accepted message into failed/unknown or make it eligible to resend.

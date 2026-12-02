@@ -39,6 +39,7 @@ def live_registry(tmp_path):
     app = create_app(
         Settings(
             _env_file=None,
+            email_unsubscribe_base_url="https://unsubscribe.example.com",
             database_url=f"sqlite:///{tmp_path / 'live.sqlite'}",
             mailboxes_file=path,
         )
@@ -245,6 +246,7 @@ def test_monitor_probe_rejects_incomplete_imap_even_with_complete_smtp(
     monkeypatch.setenv("FMG_AGENT_ROLE_HEALTH_DIR", str(tmp_path / "health"))
     settings = Settings(
         _env_file=None,
+        email_unsubscribe_base_url="https://unsubscribe.example.com",
         database_url="sqlite:///probe-only",
         smtp_host="smtp.example.com",
         smtp_username="sender",

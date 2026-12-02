@@ -1,4 +1,4 @@
-"""A confirmed spam DSN authorizes exactly one delayed, snapshot-preserving resend."""
+"""Bounded retries for explicit terminal transient failure, never queued delivery."""
 
 from copy import deepcopy
 from datetime import timedelta, timezone
@@ -24,6 +24,16 @@ def by_preview(session, preview_id):
     )
 
 
+def root_send(session, send):
+    # The policy caps this chain at three retries.
+    for _ in range(3):
+        parent = by_preview(session, send.preview_id)
+        if parent is None:
+            return send
+        send = session.get(EmailSend, parent.original_send_id)
+    return send
+
+
 def human_reply(session, original_send_id, retry_preview_id=None):
     from .inbox import EmailReply
 
@@ -41,43 +51,55 @@ def human_reply(session, original_send_id, retry_preview_id=None):
 
 
 def observe(session, send, diagnostic, now):
-    """In the inbox transaction: deduplicate, schedule, or record a final failure."""
+    """Only explicit terminal transient failures authorize a bounded new attempt."""
+    from . import policy
+
     preview = session.get(EmailPreview, send.preview_id)
     guard = safety.locked(session, preview.message["from"])
+    policy.observe(session, preview.message, diagnostic, now)
     retry = by_preview(session, preview.id)
-    if diagnostic.get("blocklisted") and diagnostic.get("action") == "failed":
-        # Listing is a sender-reputation problem, not a transient per-recipient
-        # failure. Do not send a probe/retry or wait for three failed retries.
-        safety.trip(session, preview.message["from"], "outbound_spam_blocked", now)
-        if retry is not None:
-            fail(session, retry, now)
-        queued = session.get(EmailBounceRetry, send.id)
-        if queued and queued.state == "queued":
-            queued.state = "cancelled"
-            queued.cancel_reason = "sender_blocklisted"
-        return
+    if diagnostic.get("action") != "failed":
+        return  # A queued/delayed delivery is still owned by the provider.
     if retry is not None:
-        # An explicit failed DSN resolves even an uncertain retry as failed.
         fail(session, retry, now)
+    if session.get(policy.ProviderHold, policy.provider_for(preview.message["to"])):
         return
-    if safety.recipient_invalid(
-        session, preview.message["from"], preview.message["to"]
+    if diagnostic.get("blocklisted") or diagnostic.get("category") == "spam_blocked":
+        safety.trip(session, preview.message["from"], "outbound_spam_blocked", now)
+        return
+    status = diagnostic.get("status", "")
+    if (
+        not status.startswith("4.")
+        or status.startswith("4.7.")
+        or guard.reason
+        or policy.suppression(session, preview.message["to"])
+        or session.get(policy.ProviderHold, policy.provider_for(preview.message["to"]))
     ):
-        queued = session.get(EmailBounceRetry, send.id)
-        if queued and queued.state == "queued":
-            queued.state = "cancelled"
-            queued.cancel_reason = "email_recipient_invalid"
         return
-    if preview.message.get("reply_context") and send.state != "sent":
-        return  # Uncertain replies never authorize an automatic new send.
-    if diagnostic["category"] != "spam_blocked":
+    if send.state not in {"sent", "failed"}:
+        return  # Unknown/in-flight submissions never authorize automatic resends.
+    if (
+        aware(send.created_at) < aware(guard.retry_enabled_at)
+        or preview.mailbox_id is None
+    ):
         return
-    if aware(send.created_at) < aware(guard.retry_enabled_at):
-        return  # Never replay pre-rollout mail or backfill historical failures.
-    if session.get(EmailBounceRetry, send.id) or human_reply(session, send.id):
+    if session.get(EmailBounceRetry, send.id):
         return
-    if preview.mailbox_id is None:
-        return  # Offline backfill must verify identity before creating new mail.
+    # Each child has an immutable preview. Walk its lineage to cap total retries.
+    depth = 0
+    ancestor = send
+    while True:
+        parent = by_preview(session, ancestor.preview_id)
+        if human_reply(session, ancestor.id) or depth >= 3:
+            return
+        if parent is None:
+            break
+        depth += 1
+        ancestor = session.get(EmailSend, parent.original_send_id)
+    try:
+        policy.require_frozen(session, preview.message)
+    except ApiError:
+        return
     child = EmailPreview(
         id=str(uuid4()),
         token_id=preview.token_id,
@@ -93,7 +115,7 @@ def observe(session, send, diagnostic, now):
         EmailBounceRetry(
             original_send_id=send.id,
             preview_id=child.id,
-            due_at=now + timedelta(seconds=30),
+            due_at=now + timedelta(seconds=(900, 3600, 21600)[depth]),
             state="queued",
         )
     )
@@ -103,10 +125,8 @@ def fail(session, retry, now):
     if retry.failed_at is None:
         retry.failed_at = now
         retry.state = "failed"
-        original = session.get(EmailSend, retry.original_send_id)
-        sender = session.get(EmailPreview, original.preview_id).message["from"]
         session.flush()
-        safety.observe_retry_failure(session, sender, now)
+        # Transient destination failures do not imply sender reputation failure.
 
 
 def preflight(session, preview_id, key):
@@ -135,11 +155,19 @@ def preflight(session, preview_id, key):
         raise ApiError(
             409, "bounce_retry_access_revoked", "Resend authorization was revoked."
         )
-    if human_reply(session, original.id, retry.preview_id):
-        raise ApiError(
-            409, "bounce_retry_human_reply", "A human already replied; do not resend."
-        )
-    return retry, original.preview_id
+    ancestor = original
+    while True:
+        if human_reply(session, ancestor.id, retry.preview_id):
+            raise ApiError(
+                409,
+                "bounce_retry_human_reply",
+                "A human already replied; do not resend.",
+            )
+        parent = by_preview(session, ancestor.preview_id)
+        if parent is None:
+            break
+        ancestor = session.get(EmailSend, parent.original_send_id)
+    return retry, ancestor.preview_id
 
 
 def finish(session, preview_id, outcome, now):
@@ -169,8 +197,12 @@ def details(retry, send):
 def pending_retries(sessions, *, mailbox_id: str):
     from ..outreach import OutreachRecipient, OutreachTask
 
+    from . import policy
+
     with sessions() as session:
-        return list(
+        if policy.snapshot(session)["remaining"] == 0:
+            return []
+        candidates = list(
             session.scalars(
                 select(EmailBounceRetry.original_send_id)
                 .join(EmailSend, EmailSend.id == EmailBounceRetry.original_send_id)
@@ -192,9 +224,29 @@ def pending_retries(sessions, *, mailbox_id: str):
                     (OutreachTask.id.is_(None)) | (OutreachTask.state == "sending"),
                 )
                 .order_by(EmailBounceRetry.due_at)
-                .limit(20)
             )
         )
+
+        result = []
+        for original_id in candidates:
+            original = session.get(EmailSend, original_id)
+            message = session.get(EmailPreview, original.preview_id).message
+            root = root_send(session, original)
+            task = session.scalar(
+                select(OutreachTask)
+                .join(OutreachRecipient)
+                .where(OutreachRecipient.preview_id == root.preview_id)
+            )
+            if task and task.state != "sending":
+                continue
+            if policy.suppression(session, message["to"]) or session.get(
+                policy.ProviderHold, policy.provider_for(message["to"])
+            ):
+                continue
+            result.append(original_id)
+            if len(result) == 20:
+                break
+        return result
 
 
 def process_retry(
@@ -217,10 +269,11 @@ def process_retry(
         frozen = session.get(EmailPreview, retry.preview_id)
         if expected_mailbox_id is not None and frozen.mailbox_id != expected_mailbox_id:
             return {"code": "mailbox_queue_mismatch", "transport_attempted": False}
+        root = root_send(session, original)
         task = session.scalar(
             select(OutreachTask)
             .join(OutreachRecipient)
-            .where(OutreachRecipient.preview_id == original.preview_id)
+            .where(OutreachRecipient.preview_id == root.preview_id)
         )
         run_id = task.run_id if task else "bounce-retry:" + original.id
 
@@ -251,6 +304,8 @@ def process_retry(
                 return {"code": exc.code, "transport_attempted": False}
             if exc.code in {
                 "email_send_throttled",
+                "email_daily_quota_exhausted",
+                "email_provider_paused",
                 "email_sender_paused",
                 "outreach_task_paused",
                 "bounce_retry_not_due",

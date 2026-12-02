@@ -246,6 +246,9 @@ def matching_send(session, message, *, mailbox_id: str):
 def ingest(sessions, mailbox, validity, uid, raw, *, mailbox_id: str):
     message = BytesParser(policy=policy.default).parsebytes(raw)
     with sessions() as session:
+        from . import policy as delivery_policy
+
+        delivery_policy.locked(session)
         send, kind, sender = matching_send(session, message, mailbox_id=mailbox_id)
         if send is None:
             return "unmatched"
@@ -292,6 +295,13 @@ def ingest(sessions, mailbox, validity, uid, raw, *, mailbox_id: str):
         )
         try:
             session.flush()
+            if diagnostic and diagnostic.get("action"):
+                delivery_policy.observe(
+                    session,
+                    session.get(EmailPreview, send.preview_id).message,
+                    diagnostic,
+                    now,
+                )
             if kind == "bounce" and diagnostic:
                 from .retries import observe
 

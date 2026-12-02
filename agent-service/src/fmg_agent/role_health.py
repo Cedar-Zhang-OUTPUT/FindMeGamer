@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import time
 
-SCHEMA = "0013_mail_runtime"
+SCHEMA = "0014_delivery_policy"
 
 
 def identity(settings, role, mailbox):

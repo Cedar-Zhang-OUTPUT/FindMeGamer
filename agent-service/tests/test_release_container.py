@@ -209,7 +209,7 @@ def test_local_release_image_and_restore(tmp_path):
                     assert evidence["role"] == role
                     assert evidence["target_proof"] == challenge["nonce"]
                     if role != "api":
-                        assert evidence["schema"] == "0013_mail_runtime"
+                        assert evidence["schema"] == "0014_delivery_policy"
                         assert evidence["mailbox"] == mailbox
                         assert evidence["queue"] == queue
                         assert evidence["concurrency"] == concurrency
@@ -347,7 +347,7 @@ def test_local_release_image_and_restore(tmp_path):
             assert conn.scalar(text(f'SELECT count(*) FROM "{schema}".email_jobs')) == 1
             assert (
                 conn.scalar(text(f'SELECT version_num FROM "{schema}".alembic_version'))
-                == "0013_mail_runtime"
+                == "0014_delivery_policy"
             )
     finally:
         try:

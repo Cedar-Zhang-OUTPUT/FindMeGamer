@@ -66,7 +66,7 @@ def test_hold_preserves_due_retry(sending, monkeypatch):
     app, client, owner, _, _ = sending
     sid = accepted(app, client, owner, "gate-retry")
     ingest(
-        app.state.sessions, "junk", "1", 1, dsn(sid, "gate"), mailbox_id="ontologyplay"
+        app.state.sessions, "junk", "1", 1, dsn(sid, "gate", status="4.2.0", diagnostic="450 4.2.0 Temporary mailbox unavailable"), mailbox_id="ontologyplay"
     )
     retry = retry_row(app, sid)
     advance(monkeypatch, retry.due_at)
@@ -123,7 +123,7 @@ def test_hold_precedes_configuration_preflight(sending, monkeypatch, tmp_path, c
         "junk",
         "1",
         1,
-        dsn(sid, "hold-preflight"),
+        dsn(sid, "hold-preflight", status="4.2.0", diagnostic="450 4.2.0 Temporary mailbox unavailable"),
         mailbox_id="alpha",
     )
     advance(monkeypatch, retry_row(app, sid).due_at)

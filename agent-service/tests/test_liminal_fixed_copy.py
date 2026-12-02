@@ -108,7 +108,7 @@ def test_liminal_task_preview_does_not_send_or_rewrite_generic_draft(sending):
     assert task_response.status_code == 201
     task = task_response.json()["data"]
     assert task["state"] == "awaiting_approval"
-    assert task["recipients"][0]["message"]["text"].endswith(FIXED_BLOCK)
+    assert task["recipients"][0]["message"]["text"].split("\n\nUnsubscribe from future outreach: ")[0].endswith(FIXED_BLOCK)
     assert pending(app.state.sessions, mailbox_id="ontologyplay") == []
     reread = client.get("/v1/email/previews/" + saved["id"], headers=headers(owner))
     assert reread.status_code == 200

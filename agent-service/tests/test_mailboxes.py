@@ -13,6 +13,7 @@ def registry(tmp_path, entries, **overrides):
     path.write_text(json.dumps({"mailboxes": entries}))
     path.chmod(0o600)
     settings = Settings(
+        email_unsubscribe_base_url="https://unsubscribe.example.com",
         database_url=f"sqlite:///{tmp_path / 'db.sqlite'}",
         mailboxes_file=path,
         **overrides,
@@ -197,6 +198,7 @@ def test_invalid_registry_rejected_at_startup(tmp_path, contents, mode):
     with pytest.raises(ApiError) as error:
         create_app(
             Settings(
+                email_unsubscribe_base_url="https://unsubscribe.example.com",
                 database_url=f"sqlite:///{tmp_path / 'db.sqlite'}", mailboxes_file=path
             )
         )

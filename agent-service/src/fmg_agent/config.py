@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     )
     email_retention_days: int = Field(default=30, ge=1, le=30)
     mailboxes_file: Path | None = Field(default=None, repr=False)
+    email_unsubscribe_base_url: str = ""
     email_transport: Literal["smtp", "microsoft_graph"] = "smtp"
     # Positive legacy values enable the shared random 8/9/10-second policy.
     # Zero disables pacing only for isolated tests (deployment rejects it).

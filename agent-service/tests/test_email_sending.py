@@ -18,6 +18,7 @@ def sending(tmp_path):
 
     app = create_app(
         Settings(
+            email_unsubscribe_base_url="https://unsubscribe.example.com",
             database_url=f"sqlite:///{tmp_path / 'sending.sqlite'}",
             smtp_host="smtp.example.com",
             smtp_username="user",

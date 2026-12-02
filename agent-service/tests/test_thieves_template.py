@@ -179,9 +179,9 @@ def test_thieves_api_discovers_and_freezes_second_sender_without_sending(sending
     assert frozen["mailbox_id"] == "second"
     assert frozen["message"]["from"] == "norestforthieves@ontologyplay.com"
     assert frozen["message"]["from_name"] == "No Rest for Thieves Team"
-    assert frozen["message"]["text"].endswith("Michael\nNo Rest for Thieves Team")
+    assert frozen["message"]["text"].split("\n\nUnsubscribe from future outreach: ")[0].endswith("Michael\nNo Rest for Thieves Team")
     assert frozen["message"]["format"] == "plain_text"
-    assert "html" not in frozen["message"]
+    assert "Unsubscribe" in frozen["message"]["html"]
     assert not any(key.endswith("_base64") for key in frozen["message"])
     with app.state.sessions() as session:
         assert session.scalar(select(func.count()).select_from(EmailSend)) == 0
@@ -229,7 +229,7 @@ def test_thieves_batch_and_individual_preview_are_image_free(sending):
     assert queried.status_code == 200 and len(queried.content) < 1024 * 1024
     for recipient in queried.json()["data"]["recipients"]:
         assert "footer_jpeg_base64" not in recipient["message"]
-        assert "html" not in recipient["message"]
+        assert "Unsubscribe" in recipient["message"]["html"]
         assert recipient["message"]["format"] == "plain_text"
     full = client.get(
         "/v1/email/previews/" + task["recipients"][0]["preview_id"],
@@ -238,5 +238,5 @@ def test_thieves_batch_and_individual_preview_are_image_free(sending):
     assert full.status_code == 200
     message = full.json()["data"]["message"]
     assert message["format"] == "plain_text"
-    assert "html" not in message
+    assert "Unsubscribe" in message["html"]
     assert not any(key.endswith("_base64") for key in message)

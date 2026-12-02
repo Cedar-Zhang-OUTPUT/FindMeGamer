@@ -178,6 +178,7 @@ def view(sessions, task_id, token_id, *, summary=False):
                 EmailPreview,
                 EmailSend,
                 EmailPreview.message["from"].as_string(),
+                EmailPreview.message["to"].as_string(),
             )
             .join(EmailPreview, OutreachRecipient.preview_id == EmailPreview.id)
             .outerjoin(EmailSend, EmailSend.preview_id == EmailPreview.id)
@@ -191,7 +192,7 @@ def view(sessions, task_id, token_id, *, summary=False):
         from .email.inbox import EmailReply
         from .email.retries import details
 
-        send_ids = [s.id for _, _, s, _ in rows if s]
+        send_ids = [s.id for _, _, s, _, _ in rows if s]
         retry_rows = (
             session.execute(
                 select(EmailBounceRetry, EmailSend)
@@ -203,10 +204,28 @@ def view(sessions, task_id, token_id, *, summary=False):
             if send_ids
             else []
         )
-        retries = {
-            retry.original_send_id: (retry, attempt) for retry, attempt in retry_rows
-        }
-        send_ids += [attempt.id for _, attempt in retry_rows if attempt]
+        roots = {ident: ident for ident in send_ids}
+        retries = {}
+        # Read all bounded retry generations so a queued second/third retry is
+        # never presented as a completed batch and intermediate human replies remain visible.
+        for generation in range(3):
+            next_ids = []
+            for retry, attempt in retry_rows:
+                root = roots[retry.original_send_id]
+                retries[root] = (retry, attempt)
+                if attempt:
+                    roots[attempt.id] = root
+                    next_ids.append(attempt.id)
+            send_ids.extend(next_ids)
+            if not next_ids or generation == 2:
+                break
+            retry_rows = session.execute(
+                select(EmailBounceRetry, EmailSend)
+                .outerjoin(
+                    EmailSend, EmailSend.preview_id == EmailBounceRetry.preview_id
+                )
+                .where(EmailBounceRetry.original_send_id.in_(next_ids))
+            ).all()
         reply_query = (
             select(EmailReply)
             .where(EmailReply.send_id.in_(send_ids))
@@ -239,16 +258,25 @@ def view(sessions, task_id, token_id, *, summary=False):
                 }
             )
         recipients = []
-        for r, p, s, _ in rows:
+        from .email import policy
+
+        for r, p, s, _, address in rows:
             retry, attempt = retries.get(s.id, (None, None)) if s else (None, None)
-            messages = grouped.get(s.id, []) if s else []
+            messages = [
+                message
+                for ident, messages_for_send in grouped.items()
+                if s and roots.get(ident) == s.id
+                for message in messages_for_send
+            ]
             latest_messages = grouped.get(attempt.id, []) if attempt else messages
-            messages = messages + grouped.get(attempt.id, []) if attempt else messages
             kinds = {m["kind"] for m in latest_messages}
             if any(m["kind"] == "human" for m in messages):
                 kinds.add("human")
             retry_data = details(retry, attempt)
             current = attempt or s
+            suppressed = (
+                policy.suppression(session, address) if current is None else None
+            )
             reply_state = (
                 "replied"
                 if "human" in kinds
@@ -280,9 +308,29 @@ def view(sessions, task_id, token_id, *, summary=False):
                             }
                         }
                     ),
-                    "state": current.state if current else "pending",
-                    "code": current.code if current else None,
-                    "diagnostics": current.diagnostics if current else None,
+                    "state": (
+                        current.state
+                        if current
+                        else "failed" if suppressed else "pending"
+                    ),
+                    "code": (
+                        current.code
+                        if current
+                        else "email_recipient_suppressed" if suppressed else None
+                    ),
+                    "diagnostics": (
+                        current.diagnostics
+                        if current
+                        else (
+                            {
+                                "provider": "local",
+                                "transport_attempted": False,
+                                "suppression_reason": suppressed,
+                            }
+                            if suppressed
+                            else None
+                        )
+                    ),
                     "bounce_retry": retry_data,
                     "reply_state": reply_state,
                     "replies": messages,
@@ -492,6 +540,9 @@ def create_task(
                     "from_name": profile.display_name,
                 }
             )
+            from .email import policy
+
+            message = policy.freeze(session, message, request.app.state.settings)
             preview = EmailPreview(
                 id=str(uuid4()),
                 token_id=principal.id,
@@ -673,24 +724,40 @@ def start_task(
 
 
 def pending(sessions, *, mailbox_id: str):
+    from .email import policy, safety
+
     SendStore(sessions).recover_interrupted()
     with sessions() as session:
-        return list(
-            session.scalars(
-                select(OutreachRecipient.id)
-                .join(OutreachTask)
-                .outerjoin(
-                    EmailSend, EmailSend.preview_id == OutreachRecipient.preview_id
-                )
-                .where(
-                    OutreachTask.state == "sending",
-                    EmailSend.id.is_(None),
-                    OutreachTask.mailbox_id == mailbox_id,
-                )
-                .order_by(OutreachRecipient.id)
-                .limit(20)
+        if policy.snapshot(session)["remaining"] == 0:
+            return []
+        candidates = session.execute(
+            select(
+                OutreachRecipient.id,
+                EmailPreview.message["to"].as_string(),
+                EmailPreview.message["from"].as_string(),
             )
+            .join(OutreachTask)
+            .join(EmailPreview, EmailPreview.id == OutreachRecipient.preview_id)
+            .outerjoin(EmailSend, EmailSend.preview_id == OutreachRecipient.preview_id)
+            .where(
+                OutreachTask.state == "sending",
+                EmailSend.id.is_(None),
+                OutreachTask.mailbox_id == mailbox_id,
+            )
+            .order_by(OutreachRecipient.id)
         )
+        result = []
+        for ident, recipient, sender in candidates:
+            if (
+                policy.suppression(session, recipient)
+                or safety.status(session, sender)["reason"]
+                or session.get(policy.ProviderHold, policy.provider_for(recipient))
+            ):
+                continue
+            result.append(ident)
+            if len(result) == 20:
+                break
+        return result
 
 
 def process_recipient(
@@ -735,9 +802,14 @@ def process_recipient(
                 expected_mailbox_id=expected_mailbox_id,
             )
         except ApiError as exc:
-            if exc.code in {"mailbox_queue_mismatch", "mail_service_maintenance"}:
+            if exc.code in {
+                "mailbox_queue_mismatch",
+                "mail_service_maintenance",
+                "email_recipient_suppressed",
+                "email_provider_paused",
+            }:
                 return {"code": exc.code, "transport_attempted": False}
-            if exc.code == "email_send_throttled":
+            if exc.code in {"email_send_throttled", "email_daily_quota_exhausted"}:
                 # No send reservation or provider call occurred. Keep this approved
                 # recipient pending for a later dispatcher tick, not failed/blocked.
                 return

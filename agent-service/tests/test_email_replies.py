@@ -100,7 +100,7 @@ def test_reply_round_trip_and_key_reconciliation(sending):
     wire = BytesParser(policy=policy.default).parsebytes(captured[0])
     assert str(wire["In-Reply-To"]) == m["in_reply_to"]
     assert str(wire["Message-ID"]) == receipt["message_id"]
-    assert wire.get_content().strip() == m["text"]
+    assert wire.get_body(preferencelist=("plain",)).get_content().replace("\r\n", "\n").strip() == m["text"]
     lookup = client.get(
         "/v1/email/receipts",
         params={"idempotency_key": "reply-key"},
@@ -349,6 +349,7 @@ def test_legacy_imap_lookup_checks_hash_sender_and_uses_peek(sending):
             pass
 
     cfg = Settings(
+        email_unsubscribe_base_url="https://unsubscribe.example.com",
         database_url=app.state.settings.database_url,
         imap_host="imap.example.com",
         imap_username="user",
@@ -563,7 +564,7 @@ def test_registered_reply_template_api_frozen_and_allowlisted(sending):
         "/v1/email/templates/thieves-demo-access-reply?version=1",
         headers=headers(owner),
     ).json()["data"]
-    assert p["message"]["text"] == definition["text"].replace(
+    assert p["message"]["text"].split("\n\nUnsubscribe from future outreach: ")[0] == definition["text"].replace(
         "${creator_name}", "Alice"
     )
     # A later template rendering change cannot mutate this approved snapshot.

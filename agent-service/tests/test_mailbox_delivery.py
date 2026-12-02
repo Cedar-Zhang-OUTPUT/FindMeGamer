@@ -299,7 +299,7 @@ def test_wrong_retry_worker_preserves_queue_and_frozen_identity(sending, monkeyp
     setup_mailboxes(app)
     original = accepted(app, client, owner, "bounce", mailbox_id="alpha")
     ingest(
-        app.state.sessions, "junk", "1", 1, dsn(original, "bounce"), mailbox_id="alpha"
+        app.state.sessions, "junk", "1", 1, dsn(original, "bounce", status="4.2.0", diagnostic="450 4.2.0 Temporary mailbox unavailable"), mailbox_id="alpha"
     )
     retry = retry_row(app, original)
     advance(monkeypatch, retry.due_at)

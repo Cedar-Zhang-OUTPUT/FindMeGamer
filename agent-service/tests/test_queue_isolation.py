@@ -242,7 +242,7 @@ def test_actual_mail_worker_rejects_other_mailbox(sending, monkeypatch):
         "data"
     ]["id"]
     ingest(
-        app.state.sessions, "junk", "1", 1, dsn(sid, "worker-retry"), mailbox_id="alpha"
+        app.state.sessions, "junk", "1", 1, dsn(sid, "worker-retry", status="4.2.0", diagnostic="450 4.2.0 Temporary mailbox unavailable"), mailbox_id="alpha"
     )
     advance(monkeypatch, retry_row(app, sid).due_at)
     assert (

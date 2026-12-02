@@ -36,6 +36,7 @@ def pg_sending():
         scoped_url = engine.url.set(query={"options": f"-c search_path={schema}"})
         config = Settings(
             _env_file=None,
+            email_unsubscribe_base_url="https://unsubscribe.example.com",
             database_url=scoped_url.render_as_string(hide_password=False),
             email_transport="smtp",
             smtp_host="smtp.example.com",

@@ -117,13 +117,18 @@ def test_postgres_migration_repeat_and_auth_roundtrip():
                 "inbox_cursors",
                 "email_send_gates",
                 "email_sender_safety",
+                "email_delivery_mutex",
+                "email_daily_usage",
+                "email_suppressions",
+                "email_provider_holds",
+                "email_unsubscribe_tokens",
                 "email_bounce_retries",
                 "mailbox_identities",
                 "mail_runtime",
             }
             assert (
                 conn.scalar(text(f'SELECT version_num FROM "{schema}".alembic_version'))
-                == "0013_mail_runtime"
+                == "0014_delivery_policy"
             )
             legacy = conn.execute(
                 text(
@@ -147,6 +152,7 @@ def test_postgres_migration_repeat_and_auth_roundtrip():
             )
         # Use the same migrated schema through the actual application factory.
         settings = Settings(
+            email_unsubscribe_base_url="https://unsubscribe.example.com",
             database_url=str(
                 engine.url.set(
                     query={"options": f"-c search_path={schema}"}

@@ -181,6 +181,9 @@ def create_reply_preview(
         }
     )
     with sessions() as session:
+        from . import policy
+
+        message = policy.freeze(session, message, settings)
         preview = EmailPreview(
             token_id=token_id,
             mailbox_id=profile.id,
