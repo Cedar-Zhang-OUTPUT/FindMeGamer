@@ -3,6 +3,9 @@ name: fmg-api
 description: Use when calling the company fmg CLI for YouTube, X, Twitch, Steam, business email enrichment, individual emails, batch outreach tasks, Inbox or Sent folders, mailbox replies, API usage, or maintaining the FMG invitation and reply CRM in Feishu.
 ---
 
+**Delivery protection and unsubscribe:** before sending, read the installed fmg-api `references/delivery-policy.md` and run `fmg email delivery-policy`. All mailboxes/Agents share 500 transport attempts per Beijing day, including replies and retries. Every new preview must include the server-generated unsubscribe footer; legacy drafts require fresh approval. Respect global suppression, sender/provider holds and server retry times; never bypass them by switching mailboxes, cloning tasks or replacing keys. Unknown or provider-delayed sends must not be automatically resent. This requires the updated backend; unavailable policy checks block new sending.
+
+
 **Custom batch templates (0.8.12):** when explicitly requested, `outreach task create` accepts `custom_template` with `subject` and `text`, explicit `mailbox_id`, and each recipient’s `variables`. Omit registered template fields. Use `${name}` placeholders and `$$` for literal dollars; `body_format: "markdown"` is optional. Review all frozen drafts, then obtain approval for the exact revision before `task start --confirm`. Do not auto-start, replace campaign wording without permission, or recreate uncertain sends with a new key. Existing protection and pacing apply. Requires backend/CLI 0.8.12 or newer; see the fmg-api outreach reference for the JSON example.
 
 

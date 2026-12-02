@@ -7,7 +7,19 @@ import pytest
 from sqlalchemy import select, func
 
 from test_email_sending import sending, headers
-from test_bounce_safety import accepted, dsn, start
+from test_bounce_safety import accepted, dsn as raw_dsn, start
+
+
+def dsn(
+    send_id,
+    identity,
+    status="4.2.0",
+    diagnostic="450 4.2.0 temporary mailbox failure",
+    action="failed",
+):
+    return raw_dsn(send_id, identity, status, diagnostic, action)
+
+
 from test_outreach import create
 
 
@@ -55,16 +67,16 @@ def advance(monkeypatch, when):
     "dsn_status,diagnostic",
     [
         (
-            "5.7.520",
-            "550 5.7.520 Message blocked because it contains content identified as spam. AS(4810)",
+            "4.2.0",
+            "450 4.2.0 temporary mailbox failure",
         ),
         (
-            "5.4.0",
-            "533 5.4.0 Your message seems to have triggered our junk email filters. Could you edit your message and try again?",
+            "4.4.1",
+            "451 4.4.1 destination connection failure",
         ),
     ],
 )
-def test_first_bounce_waits_30_seconds_and_resends_exact_snapshot_once(
+def test_terminal_transient_waits_15_minutes_and_resends_exact_snapshot_once(
     sending, monkeypatch, dsn_status, diagnostic
 ):
     # Catches early dispatch, altered payloads, and duplicate dispatcher delivery.
@@ -88,12 +100,12 @@ def test_first_bounce_waits_30_seconds_and_resends_exact_snapshot_once(
         == "bounce"
     )
     row = retry_row(app, sid)
-    assert row is not None, "confirmed spam DSN must schedule one retry"
+    assert row is not None, "terminal transient DSN must schedule a bounded retry"
     due = row.due_at.replace(tzinfo=timezone.utc)
     assert (
-        before + timedelta(seconds=30)
+        before + timedelta(minutes=15)
         <= due
-        <= datetime.now(timezone.utc) + timedelta(seconds=30)
+        <= datetime.now(timezone.utc) + timedelta(minutes=15)
     )
     assert pending_retries(app.state.sessions, mailbox_id="ontologyplay") == []
     delivered = []
@@ -187,80 +199,27 @@ def test_unrelated_failures_and_delays_are_not_reclassified_as_spam(
     assert delivery_diagnostics(message)["category"] == expected
 
 
-def test_only_three_distinct_retry_failures_pause_and_never_retry_the_retry(
-    sending, monkeypatch
-):
-    # Catches counting initial bounces, copies, or retry transport acceptance as failures.
+def test_spam_bounce_holds_immediately_without_resending(sending):
     from fmg_agent.email.inbox import ingest
-    from fmg_agent.email.retries import process_retry, pending_retries
-    from fmg_agent.email.models import EmailSend, EmailBounceRetry
+    from fmg_agent.email.retries import pending_retries
     from fmg_agent.email.safety import status
-    from fmg_agent.outreach import pending
+    from fmg_agent.email.models import EmailSend
 
-    app, client, owner, other, _ = sending
-    tasks = [
-        create(app, client, token, token.id).json()["data"] for token in (owner, other)
-    ]
-    for task, token in zip(tasks, (owner, other)):
-        assert start(client, token, task).status_code == 200
-    ids = [accepted(app, client, owner, f"initial-{i}") for i in range(3)]
-    for i, sid in enumerate(ids):
-        ingest(
-            app.state.sessions,
-            "junk",
-            "1",
-            i,
-            dsn(sid, f"initial-{i}"),
-            mailbox_id="ontologyplay",
-        )
-    with app.state.sessions() as session:
-        assert status(session, "publisher@example.com")["state"] == "ready"
-    assert len(pending(app.state.sessions, mailbox_id="ontologyplay")) == 4
-    retry_ids = []
-    for i, sid in enumerate(ids):
-        advance(monkeypatch, retry_row(app, sid).due_at)
-        process_retry(
-            app.state.sessions,
-            sid,
-            app.state.settings,
-            lambda cfg, msg, rid: retry_ids.append(rid) or {"state": "sent"},
-        )
-        with app.state.sessions() as session:
-            assert status(session, "publisher@example.com")["state"] == "ready"
-        ingest(
-            app.state.sessions,
-            "junk",
-            "1",
-            i + 10,
-            dsn(retry_ids[-1], f"retry-{i}"),
-            mailbox_id="ontologyplay",
-        )
-        if i < 2:
-            with app.state.sessions() as session:
-                assert status(session, "publisher@example.com")["state"] == "ready"
-        # Distinct notifications for one retried email do not increase the threshold.
-        ingest(
-            app.state.sessions,
-            "inbox",
-            "1",
-            i + 20,
-            dsn(retry_ids[-1], f"copy-{i}"),
-            mailbox_id="ontologyplay",
-        )
-    with app.state.sessions() as session:
-        assert (
-            status(session, "publisher@example.com")["reason"]
-            == "outbound_spam_blocked"
-        )
-        assert session.scalar(select(func.count()).select_from(EmailBounceRetry)) == 3
-        assert session.scalar(select(func.count()).select_from(EmailSend)) == 6
+    app, client, owner, _, _ = sending
+    sid = accepted(app, client, owner, "spam")
+    ingest(
+        app.state.sessions,
+        "junk",
+        "1",
+        1,
+        raw_dsn(sid, "spam"),
+        mailbox_id="ontologyplay",
+    )
+    assert retry_row(app, sid) is None
     assert pending_retries(app.state.sessions, mailbox_id="ontologyplay") == []
-    assert pending(app.state.sessions, mailbox_id="ontologyplay") == []
-    for task, token in zip(tasks, (owner, other)):
-        data = client.get(
-            "/v1/outreach/tasks/" + task["id"], headers=headers(token)
-        ).json()["data"]
-        assert data["state"] == "blocked" and data["stats"]["pending"] == 2
+    with app.state.sessions() as session:
+        assert status(session, "publisher@example.com")["state"] == "paused"
+        assert session.scalar(select(func.count()).select_from(EmailSend)) == 1
 
 
 @pytest.mark.parametrize(
@@ -313,7 +272,7 @@ def test_retry_outcomes_preserve_unknown_and_provider_limit(
     elif outcome["code"] == "graph_rate_limited":
         assert state["reason"] == "provider_rate_limited" and len(calls) == 1
     else:
-        assert state["reason"] == "outbound_spam_blocked" and len(calls) == 3
+        assert state["state"] == "ready" and len(calls) == 3
     assert pending_retries(app.state.sessions, mailbox_id="ontologyplay") == []
 
 
@@ -435,7 +394,7 @@ def test_approved_batch_retry_visible_but_blocked_batch_never_resends(
         "junk",
         "1",
         2,
-        dsn(ids[1], "batch-retry"),
+        dsn(ids[1], "batch-retry", "5.2.2", "552 mailbox full"),
         mailbox_id="ontologyplay",
     )
     data = client.get(

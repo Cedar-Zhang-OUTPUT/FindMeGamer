@@ -34,7 +34,7 @@ def retried(app, client, owner, monkeypatch, key):
         "junk",
         "1",
         1,
-        dsn(original, key + "-initial"),
+        dsn(original, key + "-initial", "4.2.0", "450 temporary mailbox failure"),
         mailbox_id="ontologyplay",
     )
     advance(monkeypatch, retry_row(app, original).due_at)
@@ -83,7 +83,7 @@ def test_mixed_failures_count_only_deliverable_addresses(mailbox, monkeypatch):
     from fmg_agent.email.safety import status
 
     app, client, owner = mailbox
-    for i, code in enumerate(["5.1.1", "5.1.3", "5.7.26", "5.7.520", "5.7.520"]):
+    for i, code in enumerate(["5.1.1", "5.1.3", "5.2.2", "5.2.2", "5.2.2"]):
         _, child = retried(app, client, owner, monkeypatch, f"mixed-{i}")
         ingest(
             app.state.sessions,
@@ -94,11 +94,7 @@ def test_mixed_failures_count_only_deliverable_addresses(mailbox, monkeypatch):
                 child,
                 f"mixed-final-{i}",
                 code,
-                (
-                    "Mailbox nonexistent"
-                    if i < 2
-                    else "550 Authentication or spam rejection"
-                ),
+                ("Mailbox nonexistent" if i < 2 else "552 mailbox full"),
             ),
             mailbox_id="ontologyplay",
         )
@@ -114,9 +110,7 @@ def test_mixed_failures_count_only_deliverable_addresses(mailbox, monkeypatch):
                 }
                 session.commit()
         with app.state.sessions() as session:
-            assert status(session, "publisher@example.com")["state"] == (
-                "paused" if i == 4 else "ready"
-            )
+            assert status(session, "publisher@example.com")["state"] == ("ready")
 
 
 def test_late_invalid_notice_cancels_queued_retry_without_transport(
@@ -133,7 +127,7 @@ def test_late_invalid_notice_cancels_queued_retry_without_transport(
         "junk",
         "1",
         1,
-        dsn(original, "initial-spam"),
+        dsn(original, "initial-transient", "4.2.0", "450 temporary mailbox failure"),
         mailbox_id="ontologyplay",
     )
     ingest(
@@ -154,7 +148,9 @@ def test_late_invalid_notice_cancels_queued_retry_without_transport(
     )
     assert calls == []
     row = retry_row(app, original)
-    assert row.state == "cancelled" and row.cancel_reason == "email_recipient_invalid"
+    assert (
+        row.state == "cancelled" and row.cancel_reason == "email_recipient_suppressed"
+    )
     assert pending_retries(app.state.sessions, mailbox_id="ontologyplay") == []
     with app.state.sessions() as session:
         assert session.scalar(select(func.count()).select_from(EmailSend)) == 1
@@ -188,16 +184,12 @@ def test_new_preview_for_known_invalid_address_is_skipped_idempotently(mailbox):
         },
     ).json()["data"]["id"]
     result = send(client, owner, pid, key="excluded")
-    assert result.status_code == 200
-    receipt = result.json()["data"]
-    assert receipt["state"] == "failed" and receipt["code"] == "email_recipient_invalid"
-    assert receipt["diagnostics"]["transport_attempted"] is False
-    assert (
-        send(client, owner, pid, key="excluded").json()["data"]["id"] == receipt["id"]
-    )
+    assert result.status_code == 409
+    assert result.json()["error"]["code"] == "email_recipient_suppressed"
+    assert send(client, owner, pid, key="excluded").status_code == 409
     assert calls == []
     with app.state.sessions() as session:
-        assert session.scalar(select(func.count()).select_from(EmailSend)) == 2
+        assert session.scalar(select(func.count()).select_from(EmailSend)) == 1
         assert status(session, "publisher@example.com")["state"] == "ready"
     # The exclusion is address-specific, not a sender-wide hold.
     assert accepted(app, client, owner, "still-valid", to="valid@example.com")
@@ -257,7 +249,7 @@ def test_invalid_address_exclusion_does_not_block_other_batch_recipients(mailbox
     assert result["sender_safety"]["state"] == "ready"
 
 
-def test_invalid_address_exclusion_is_sender_scoped(mailbox):
+def test_invalid_address_exclusion_is_global(mailbox):
     from fmg_agent.email.inbox import ingest
 
     app, client, owner = mailbox
@@ -271,9 +263,21 @@ def test_invalid_address_exclusion_is_sender_scoped(mailbox):
         mailbox_id="ontologyplay",
     )
     configure_second_sender(app, "other-publisher@example.com")
-    assert accepted(
-        app, client, owner, "other-sender", to="same@example.com", mailbox_id="second"
-    )
+    app.state.smtp_transport = lambda *args: pytest.fail("global suppression bypassed")
+    pid = client.post(
+        "/v1/email/previews",
+        headers=headers(owner),
+        json={
+            "mailbox_id": "second",
+            "to": "same@example.com",
+            "template_id": "game-outreach",
+            "template_version": "5",
+            "variables": variables(),
+        },
+    ).json()["data"]["id"]
+    result = send(client, owner, pid, key="other-sender")
+    assert result.status_code == 409
+    assert result.json()["error"]["code"] == "email_recipient_suppressed"
 
 
 def test_delay_notice_does_not_exclude_recipient(mailbox):

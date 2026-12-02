@@ -118,7 +118,7 @@ def test_listing_cancels_already_queued_retry(sending):
         "inbox",
         "1",
         1,
-        dsn(sid, "ordinary-spam"),
+        dsn(sid, "temporary-failure", "4.2.0", "450 mailbox temporarily unavailable"),
         mailbox_id="ontologyplay",
     )
     assert retry_row(app, sid).state == "queued"
@@ -147,7 +147,7 @@ def test_listing_on_retry_holds_after_one_failure(sending, monkeypatch):
         "inbox",
         "1",
         1,
-        dsn(sid, "ordinary-spam"),
+        dsn(sid, "temporary-failure", "4.2.0", "450 mailbox temporarily unavailable"),
         mailbox_id="ontologyplay",
     )
     advance(monkeypatch, retry_row(app, sid).due_at)

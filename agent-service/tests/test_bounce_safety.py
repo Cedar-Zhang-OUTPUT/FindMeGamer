@@ -67,82 +67,32 @@ def accepted(app, client, owner, key, to=None, mailbox_id=None):
     return send(client, owner, pid, key=key).json()["data"]["id"]
 
 
-def test_three_distinct_retry_bounces_pause_sender_and_keep_receipts(
-    sending, monkeypatch
-):
+def test_first_spam_bounce_pauses_sender_preserves_pending_and_receipt(sending):
     from fmg_agent.email.inbox import ingest
     from fmg_agent.outreach import pending, process_recipient
-    from fmg_agent.email.models import EmailSend
-    from fmg_agent.email.retries import process_retry
-    from test_bounce_retry import retry_row, advance
+    from fmg_agent.email.models import EmailSend, EmailBounceRetry
 
     app, client, owner, other, _ = sending
-    task = create(app, client, owner).json()["data"]
-    other_task = create(app, client, other, "other").json()["data"]
-    assert start(client, owner, task).status_code == 200
-    assert start(client, other, other_task).status_code == 200
+    tasks = [
+        (create(app, client, token, token.id).json()["data"], token)
+        for token in (owner, other)
+    ]
+    for task, token in tasks:
+        assert start(client, token, task).status_code == 200
     queued = pending(app.state.sessions, mailbox_id="ontologyplay")
-    ids = [accepted(app, client, owner, str(i)) for i in range(3)]
-    for i, sid in enumerate(ids[:2]):
-        assert (
-            ingest(
-                app.state.sessions,
-                "junk",
-                "1",
-                i,
-                dsn(sid, str(i)),
-                mailbox_id="ontologyplay",
-            )
-            == "bounce"
-        )
-    # Duplicate notices for the same original send must not trip the threshold.
+    sid = accepted(app, client, owner, "spam")
     ingest(
-        app.state.sessions,
-        "junk",
-        "1",
-        8,
-        dsn(ids[0], "another-notice"),
-        mailbox_id="ontologyplay",
+        app.state.sessions, "junk", "1", 1, dsn(sid, "spam"), mailbox_id="ontologyplay"
     )
-    assert len(pending(app.state.sessions, mailbox_id="ontologyplay")) == 4
-    ingest(
-        app.state.sessions,
-        "junk",
-        "1",
-        9,
-        dsn(ids[2], "third"),
-        mailbox_id="ontologyplay",
-    )
-    assert len(pending(app.state.sessions, mailbox_id="ontologyplay")) == 4
-    retry_ids = []
-    for i, sid in enumerate(ids):
-        advance(monkeypatch, retry_row(app, sid).due_at)
-        process_retry(
-            app.state.sessions,
-            sid,
-            app.state.settings,
-            lambda cfg, msg, rid: retry_ids.append(rid) or {"state": "sent"},
-        )
-        ingest(
-            app.state.sessions,
-            "junk",
-            "1",
-            i + 10,
-            dsn(retry_ids[-1], f"retry-{i}"),
-            mailbox_id="ontologyplay",
-        )
     assert pending(app.state.sessions, mailbox_id="ontologyplay") == []
-    for item, token in ((task, owner), (other_task, other)):
-        result = client.get(
-            "/v1/outreach/tasks/" + item["id"], headers=headers(token)
+    for task, token in tasks:
+        data = client.get(
+            "/v1/outreach/tasks/" + task["id"], headers=headers(token)
         ).json()["data"]
-        assert result["state"] == "blocked"
-        assert result["stats"]["pending"] == 2
-        assert result["sender_safety"]["reason"] == "outbound_spam_blocked"
+        assert data["state"] == "blocked" and data["stats"]["pending"] == 2
         assert (
-            start(client, token, item).json()["error"]["code"] == "email_sender_paused"
+            start(client, token, task).json()["error"]["code"] == "email_sender_paused"
         )
-    # Already queued workers cannot reach the transport; direct sends cannot bypass it.
     for rid in queued:
         process_recipient(
             app.state.sessions,
@@ -150,15 +100,11 @@ def test_three_distinct_retry_bounces_pause_sender_and_keep_receipts(
             app.state.settings,
             lambda *args: (_ for _ in ()).throw(AssertionError("must not send")),
         )
-    pid = preview(client, owner).json()["data"]["id"]
-    assert (
-        send(client, owner, pid, key="blocked").json()["error"]["code"]
-        == "email_sender_paused"
-    )
     with app.state.sessions() as session:
-        assert len(session.scalars(select(EmailSend)).all()) == 6
+        assert len(session.scalars(select(EmailSend)).all()) == 1
+        assert not session.scalars(select(EmailBounceRetry)).all()
     assert (
-        client.get("/v1/email/sends/" + ids[0], headers=headers(owner)).json()["data"][
+        client.get("/v1/email/sends/" + sid, headers=headers(owner)).json()["data"][
             "state"
         ]
         == "sent"
@@ -311,78 +257,29 @@ def test_graph_message_limit_pauses_sender_without_retrying(sending):
     assert result["stats"]["failed"] == 1 and result["stats"]["pending"] == 1
 
 
-def test_old_retry_failures_do_not_trip_and_other_sender_remains_available(
-    sending, monkeypatch
-):
-    from datetime import datetime, timedelta, timezone
+def test_spam_hold_is_durable_and_other_sender_remains_available(sending):
     from fmg_agent.email.inbox import ingest
-    from fmg_agent.email.models import EmailBounceRetry
-    from fmg_agent.email.retries import process_retry
     from fmg_agent.email.safety import status
-    from test_bounce_retry import retry_row, advance
 
     app, client, owner, _, _ = sending
-    first = accepted(app, client, owner, "old")
+    sid = accepted(app, client, owner, "spam")
     ingest(
-        app.state.sessions, "junk", "1", 1, dsn(first, "old"), mailbox_id="ontologyplay"
-    )
-    advance(monkeypatch, retry_row(app, first).due_at)
-    process_retry(
-        app.state.sessions,
-        first,
-        app.state.settings,
-        lambda *args: {"state": "failed", "code": "smtp_request_rejected"},
-    )
-    with app.state.sessions() as session:
-        row = session.get(EmailBounceRetry, first)
-        row.failed_at = datetime.now(timezone.utc) - timedelta(minutes=16)
-        session.commit()
-    for i in range(2):
-        sid = accepted(app, client, owner, f"recent-{i}")
-        ingest(
-            app.state.sessions,
-            "junk",
-            "1",
-            i + 2,
-            dsn(sid, f"recent-{i}"),
-            mailbox_id="ontologyplay",
-        )
-        advance(monkeypatch, retry_row(app, sid).due_at)
-        process_retry(
-            app.state.sessions,
-            sid,
-            app.state.settings,
-            lambda *args: {"state": "failed", "code": "smtp_request_rejected"},
-        )
-    with app.state.sessions() as session:
-        assert status(session, "publisher@example.com")["state"] == "ready"
-    # Only an additional third recent recipient crosses the threshold.
-    sid = accepted(app, client, owner, "third")
-    ingest(
-        app.state.sessions, "junk", "1", 4, dsn(sid, "third"), mailbox_id="ontologyplay"
-    )
-    advance(monkeypatch, retry_row(app, sid).due_at)
-    process_retry(
-        app.state.sessions,
-        sid,
-        app.state.settings,
-        lambda *args: {"state": "failed", "code": "smtp_request_rejected"},
+        app.state.sessions, "junk", "1", 1, dsn(sid, "spam"), mailbox_id="ontologyplay"
     )
     configure_second_sender(app, "different@example.com")
     assert accepted(app, client, owner, "other-sender", mailbox_id="second")
     with app.state.sessions() as session:
-        assert status(session, "PUBLISHER@example.com")["state"] == "paused"
+        assert status(session, "publisher@example.com")["state"] == "paused"
         assert status(session, "different@example.com")["state"] == "ready"
 
 
-def test_same_recipient_different_sends_does_not_inflate_spam_count(sending):
+def test_duplicate_spam_notice_does_not_clear_existing_hold(sending):
     from fmg_agent.email.inbox import ingest
     from fmg_agent.email.safety import status
 
     app, client, owner, _, _ = sending
+    sid = accepted(app, client, owner, "one", to="same@example.com")
     for i in range(3):
-        sid = accepted(app, client, owner, str(i), to="same@example.com")
-        # The send key must differ even though the recipient is the same.
         ingest(
             app.state.sessions,
             "junk",
@@ -392,7 +289,10 @@ def test_same_recipient_different_sends_does_not_inflate_spam_count(sending):
             mailbox_id="ontologyplay",
         )
     with app.state.sessions() as session:
-        assert status(session, "publisher@example.com")["state"] == "ready"
+        assert (
+            status(session, "publisher@example.com")["reason"]
+            == "outbound_spam_blocked"
+        )
 
 
 def test_junk_failure_is_not_reported_as_healthy(sending):

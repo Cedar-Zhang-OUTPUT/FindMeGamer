@@ -289,3 +289,8 @@ fmg outreach task start TASK_ID --revision REVIEWED_REVISION --confirm
 ```
 
 Creation freezes the template and every rendered email; it does not send. Review every recipient, sender, subject and rendered body and obtain approval for that exact revision before starting. These are new conversations; use `reply-preview` for threaded responses. Do not rewrite fixed campaign templates without user instruction. Existing tasks are unchanged. Changing any custom template text or variables under the same creation key returns a conflict; never change the key simply to retry a disconnected request. Reconcile existing tasks/receipts first, especially `unknown` or in-flight sends. Mailbox holds, pacing and bounce monitoring continue to apply. This feature requires the custom-batch backend and matching updated CLI.
+
+
+### Delivery policy
+
+`fmg email delivery-policy [--recipient EMAIL]` reads the shared daily budget and sender/provider holds, optionally checking recipient suppression. Requires `email:send` and a compatible backend. This does not resume sending. All mailboxes share 500 transport attempts per Asia/Shanghai day; failures and unknown outcomes count. New previews carry a mandatory unsubscribe footer and one-click headers; legacy drafts require new previews and approval. See the bundled Skill's `references/delivery-policy.md` for reconciliation and retry rules.

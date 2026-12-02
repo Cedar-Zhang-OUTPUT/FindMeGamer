@@ -108,13 +108,17 @@ def cutover_lock(sessions, registry):
 def ready(session, registry):
     if (
         session.scalar(text("SELECT version_num FROM alembic_version"))
-        != "0013_mail_runtime"
+        != "0014_delivery_policy"
     ):
         raise ValueError("Schema mismatch")
     result = backfill_mailboxes(session, registry)
     if result["previews"] or result["tasks"] or not result["unchanged"]:
         raise ValueError("Identity backfill required")
     profiles = [p for p in registry.profiles() if p.enabled]
+    from fmg_agent.email.policy import base_url
+
+    for profile in profiles:
+        base_url(registry.settings_for(profile.id))
     if not profiles or any(p.email_send_interval_seconds <= 0 for p in profiles):
         raise ValueError(
             "Enabled mailboxes require the approved random 8/9/10-second pacing"
@@ -209,7 +213,7 @@ def verify_roles(file, registry, challenge):
 
             expected.update(
                 mailbox=mailbox,
-                schema="0013_mail_runtime",
+                schema="0014_delivery_policy",
                 queue=(
                     queue_for_mailbox(mailbox)
                     if role == "mail"
