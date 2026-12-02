@@ -1,6 +1,6 @@
-# 0.8.13 candidate — delivery protections and unsubscribe
+# 0.8.13 — delivery protections and unsubscribe
 
-Status: implemented and independently reviewed on 2026-12-02. Local CLI/Skill candidate built and install-tested. Not published, not deployed; production queues/holds have not been changed.
+Status: implemented, independently reviewed and deployed on 2026-12-02. CLI/Skill package built and install-tested. Mailbox/provider holds are preserved; deployment does not resume bulk sending.
 
 ## Behavior
 
@@ -36,3 +36,13 @@ The Docker daemon was unavailable. Existing Celery prefork integration tests on 
 Follow [the rollout checklist](mail-protection-rollout.md): use a reachable stable HTTPS unsubscribe base, verify proxy POST/GET and logging behavior, validate signed List-Unsubscribe headers in an authorized delivered message, preserve subscription suspension/admin holds, and reconcile pending legacy drafts. Backend capability alone does not guarantee a client's unsubscribe button or inbox placement. Existing8/9/10-second pacing remains in force.
 
 Design rulings: the500 limit is shared, not per mailbox (lower aggregate throughput); crash reservations conservatively count (potentially fewer successful sends); ambiguous historical DSNs do not globally suppress (some old invalid addresses need manual verification); provider grouping uses explicit diagnostic evidence and recipient domains, not DNS MX inference (coverage is intentionally conservative); old approved drafts require new approval (extra review before resuming). None authorizes production resumption or changes provider permission requirements.
+
+## Production verification — 2026-12-02
+
+- Additive migration `0014_delivery_policy` applied after warm-draining API, both mail workers, dispatcher and monitor. Enrichment worker retained its original running container.
+- Full database dump created and archive catalog validated; isolated dump/restore test passed. Historical 39,571 receipt rows retain the same whole-row digest (39,334 sent, 234 failed, 3 unknown). Existing sender hold reasons and timestamps match exactly.
+- API health and both mailbox worker/monitor role checks passed.
+- Public `https://ontologyplay.com/v1/email/unsubscribe/...`: verified read-only GET, idempotent confirmation and one-click POST, bounded input, and non-disclosing unknown-token responses. Only an RFC-reserved example address was used; synthetic test rows were removed, with no email sent.
+- Actual CLI 0.8.13 against production reports a shared Beijing-date budget of 500, used 0, remaining 500 on December 2, and both existing SMTP authentication holds. Temporary verification access token revoked.
+- Redundant November 29 backup removed after revalidating the retained December 1 backup SHA-256; November 30 and rollout backup retained. No unrelated backups or service credentials changed.
+- Provider DKIM coverage and actual mail-client one-click display have not been delivery-tested: no real email or paid Gemini calls were made.
