@@ -133,7 +133,8 @@ class Runtime:
         self.spawn("mail", "beta")
         self.spawn("monitor")
         self.spawn("dispatch")
-        until(lambda: self.redis.scard(self.prefix + "ready") == 5, 30)
+        # Linux CI can be CPU-capped while starting 14 prefork children.
+        until(lambda: self.redis.scard(self.prefix + "ready") == 5, 90)
 
     def save_profiles(self):
         self.profile_path.write_text(json.dumps({"mailboxes": self.profiles}))

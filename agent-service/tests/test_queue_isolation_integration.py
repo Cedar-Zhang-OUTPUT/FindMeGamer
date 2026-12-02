@@ -191,10 +191,31 @@ def test_same_mailbox_combines_api_batch_and_retry_pacing(mailbox_runtime):
     detected = time.time()
     assert (
         ingest(
-            r.sessions, "junk", "1", 1, dsn(first["id"], "pacing"), mailbox_id="alpha"
+            r.sessions,
+            "junk",
+            "1",
+            1,
+            dsn(
+                first["id"],
+                "pacing",
+                status="4.2.0",
+                diagnostic="450 4.2.0 Temporary mailbox failure",
+                recipient="direct@example.com",
+            ),
+            mailbox_id="alpha",
         )
         == "bounce"
     )
+    # Verify real scheduling, then advance only this isolated retry clock.
+    from fmg_agent.email.models import EmailBounceRetry
+    from fmg_agent.email.jobs import utcnow
+
+    with r.sessions() as session:
+        retry = session.get(EmailBounceRetry, first["id"])
+        assert retry is not None
+        assert retry.due_at.timestamp() >= detected + 899
+        retry.due_at = utcnow()
+        session.commit()
     batch = r.create("a", "alpha", count=2)
     r.start("a", batch)
     r.completed("a", batch)
@@ -205,7 +226,7 @@ def test_same_mailbox_combines_api_batch_and_retry_pacing(mailbox_runtime):
     retry_call = next(
         call for call in calls if call["id"] == receipt["bounce_retry"]["send_id"]
     )
-    assert retry_call["start"] >= detected + 30
+    assert retry_call["start"] >= detected
 
 
 def test_resource_budget_baseline_and_slow_enrichment(mailbox_runtime):

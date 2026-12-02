@@ -23,7 +23,13 @@ Base `be5df64`; main implementation `a73842f`; independent behavioral tests `0c6
 - Independent final source review: all four findings addressed. Findings covered SMTP535 propagation, DSN recipient matching, false-positive sender holds and public endpoint blocking; the residual echoed-address spam false positive was fixed and re-reviewed.
 - No real emails, paid Gemini calls, production connections or provider changes were made for implementation/testing.
 
-## Remaining rollout verification
+## Linux rollout rehearsal — 2026-12-02
+
+13 isolated Linux Docker tests passed: release-image migrations, real role readiness, actual CLI smoke, database dump/restore, two-Agent isolation/idempotency, queue isolation, worker-loss unknown handling, expired messages, and shared pacing across direct/batch/retry sends. A separate long-running host resource benchmark was not run; it assumes native database PIDs rather than container PIDs. The rehearsal used dedicated PostgreSQL/Redis, virtual SMTP/Gemini and CPU/memory limits; no real mail or paid calls. Test harness fixes added curl, allowed CPU-capped prefork startup time, and replaced obsolete spam/30-second retry expectations with verified terminal-transient/15-minute scheduling.
+
+CLI bundle/installer verification rerun: 4 passed. Go tests rerun: passed.
+
+## Previous local limitation (resolved by Linux rehearsal)
 
 The Docker daemon was unavailable. Existing Celery prefork integration tests on macOS failed with the fixture/runtime error `ValueError: not enough values to unpack (expected 3, got 0)` in Celery's trace initialization. `test_multi_agent_mailboxes.py` and `test_queue_isolation_integration.py` therefore require an isolated Linux run; the release-container restore test was skipped. Do not describe those tests as passed. Application/database concurrency has separate passing PostgreSQL coverage above.
 

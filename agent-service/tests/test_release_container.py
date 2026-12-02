@@ -71,6 +71,8 @@ def test_local_release_image_and_restore(tmp_path):
         "FMG_AGENT_BROKER_URL=redis://redis:6379/14",
         "-e",
         "FMG_AGENT_SMTP_FROM=release-test@example.com",
+        "-e",
+        "FMG_AGENT_EMAIL_UNSUBSCRIBE_BASE_URL=https://unsubscribe.example.com",
     ]
     for key, value in {
         "SMTP_HOST": "smtp.virtual.invalid",
@@ -171,7 +173,7 @@ def test_local_release_image_and_restore(tmp_path):
         spec.loader.exec_module(tool)
         roles = [
             (api, "api", None, None, None),
-            (worker, "enrichment", None, "fmg_enrichment", 4),
+            (worker, "enrichment", None, "fmg_enrichment", 10),
             (mail, "mail", "ontologyplay", "fmg_mail.ontologyplay", 2),
             (dispatcher, "dispatch", None, None, None),
             (monitor, "monitor", "ontologyplay", None, None),
