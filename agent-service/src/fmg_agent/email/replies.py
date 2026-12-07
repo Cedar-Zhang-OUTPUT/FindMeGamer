@@ -88,12 +88,8 @@ def source_context(session, reply, send, preview):
     }
 
 
-def create_reply_preview(
-    sessions, token_id, payload, settings, registry, *, header_loader=None
-):
-    from .sending import SendStore, email_address
+def legacy_source(sessions, token_id, payload, registry, header_loader):
     from .identity import preview_mailbox
-    from .templates import get_template, render_template
     from .reply_headers import recover_headers
 
     with sessions() as session:
@@ -114,22 +110,6 @@ def create_reply_preview(
             )
         profile = preview_mailbox(session, source_preview, registry)
         cfg = registry.settings_for(profile.id)
-        template_id = payload.get("template_id") or "custom-reply"
-        check_reply_template(profile, template_id)
-        if template_id == "custom-reply":
-            message = {"text": payload["text"], "format": "plain_text"}
-            version = "1"
-        else:
-            definition = get_template(template_id, payload["template_version"])
-            if definition.get("purpose") != "reply":
-                raise ApiError(
-                    422, "reply_template_required", "Select a reply template."
-                )
-            message = render_template(definition, payload.get("variables", {}))
-            version = definition["version"]
-        from .formatting import format_body
-
-        message = format_body(message, payload.get("body_format", "plain_text"))
         stored = (reply.diagnostics or {}).get("thread_headers")
         context = source_context(session, reply, source_send, source_preview)
         original_id = (
@@ -145,16 +125,53 @@ def create_reply_preview(
                 "thread_headers": stored,
             }
             session.commit()
+    return profile, stored, context, reply.sender, reply.subject, reply.sender, False
+
+
+def create_reply_preview(
+    sessions, token_id, payload, settings, registry, *, header_loader=None
+):
+    from .sending import SendStore, email_address
+    from .templates import get_template, render_template
+    from .thread_sources import mailbox_source
+
+    if payload.get("reply_id"):
+        source = legacy_source(sessions, token_id, payload, registry, header_loader)
+    else:
+        source = mailbox_source(sessions, token_id, payload, registry)
+    (
+        profile,
+        stored,
+        context,
+        original_sender,
+        original_subject,
+        default_recipient,
+        outgoing,
+    ) = source
+    template_id = payload.get("template_id") or "custom-reply"
+    check_reply_template(profile, template_id)
+    if template_id == "custom-reply":
+        message = {"text": payload["text"], "format": "plain_text"}
+        version = "1"
+    else:
+        definition = get_template(template_id, payload["template_version"])
+        if definition.get("purpose") != "reply":
+            raise ApiError(422, "reply_template_required", "Select a reply template.")
+        message = render_template(definition, payload.get("variables", {}))
+        version = definition["version"]
+    from .formatting import format_body
+
+    message = format_body(message, payload.get("body_format", "plain_text"))
     if not valid_message_id(stored.get("message_id")):
         raise ApiError(
             409,
             "reply_message_id_missing",
             "The incoming message has no valid Message-ID; a threaded reply cannot be prepared.",
         )
-    sender = email_address(reply.sender)
+    sender = email_address(original_sender)
     alternatives = stored.get("reply_to") or []
-    recipient = sender
-    if payload.get("recipient_mode", "sender") == "reply_to":
+    recipient = email_address(default_recipient)
+    if not outgoing and payload.get("recipient_mode", "sender") == "reply_to":
         if stored.get("reply_to_invalid") or len(alternatives) != 1:
             raise ApiError(
                 422,
@@ -162,19 +179,25 @@ def create_reply_preview(
                 "Reply-To must contain exactly one valid address to select it.",
             )
         recipient = email_address(alternatives[0])
+    if recipient.casefold() == profile.smtp_from.casefold():
+        raise ApiError(
+            409, "thread_self_reply", "A reply to this mailbox itself is not supported."
+        )
     context.update(
         original_message_id=stored["message_id"],
         reply_to=alternatives,
         reply_to_invalid=bool(stored.get("reply_to_invalid")),
         reply_to_differs=any(a.casefold() != sender.casefold() for a in alternatives),
-        recipient_mode=payload.get("recipient_mode", "sender"),
+        recipient_mode=(
+            "original_to" if outgoing else payload.get("recipient_mode", "sender")
+        ),
     )
     message.update(
         {
             "from": profile.smtp_from,
             "from_name": profile.display_name,
             "to": recipient,
-            "subject": reply_subject(reply.subject),
+            "subject": reply_subject(original_subject),
             "in_reply_to": stored["message_id"],
             "references": reply_references(stored),
             "reply_context": context,

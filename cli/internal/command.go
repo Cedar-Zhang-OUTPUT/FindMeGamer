@@ -42,7 +42,7 @@ fmg email template TEMPLATE_ID [--version VERSION]
 fmg email preview --input message.json [--mailbox ID --template ID --template-version VERSION] | --id PREVIEW_ID
 fmg email send --preview-id PREVIEW_ID --confirm --idempotency-key KEY
 fmg email reply SERVER_REPLY_ID
-fmg email reply-preview --reply-id ID --mailbox ID --template ID --template-version VERSION --input reply.json
+fmg email reply-preview (--reply-id ID | --inbox-id ID | --sent-id ID | --message-id RFC_ID) --mailbox ID --input reply.json
 fmg email reply-history --task-id ID [--creator-id ID --limit 10 --cursor CURSOR]
 fmg email receipt SEND_ID | --idempotency-key KEY
 fmg outreach task create --input batch.json --idempotency-key KEY [--mailbox ID --template ID --template-version VERSION]

@@ -167,3 +167,34 @@ func TestCustomNewMailRejectsMixedOrIncompleteContent(t *testing.T) {
 		t.Fatal("Invalid custom mail reached service")
 	}
 }
+
+func TestMailboxReplySources(t *testing.T) {
+	for _, field := range []string{"inbox", "sent", "message"} {
+		t.Run(field, func(t *testing.T) {
+			calls := 0
+			setup(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				var body map[string]any
+				json.NewDecoder(r.Body).Decode(&body)
+				if body[field+"_id"] != "source" || body["reply_id"] != nil {
+					t.Error(body)
+				}
+				w.Write([]byte(`{"data":{"id":"draft"},"meta":{}}`))
+			})
+			path := filepath.Join(t.TempDir(), "reply.json")
+			os.WriteFile(path, []byte(`{"text":"Approved","text_confirmed":true}`), 0600)
+			var out, err bytes.Buffer
+			args := []string{"email", "reply-preview", "--" + field + "-id", "source", "--mailbox", "liminal", "--input", path}
+			if code := Run(args, strings.NewReader(""), &out, &err); code != 0 {
+				t.Fatalf("%d %s", code, err.String())
+			}
+			args = append(args, "--reply-id", "other")
+			if code := Run(args, strings.NewReader(""), &out, &err); code != 2 {
+				t.Fatalf("%d %s", code, err.String())
+			}
+			if calls != 1 {
+				t.Fatal(calls)
+			}
+		})
+	}
+}

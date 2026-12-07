@@ -1,0 +1,11 @@
+# Thread reply sources — 0.8.15
+
+Adds Inbox opaque ID, Sent opaque ID and verified RFC Message-ID sources to reply previews, retaining legacy server reply IDs. Exactly one source is required. Mailbox-wide sources require email:read + email:send, with token-owned campaign context only. Sent follow-ups use one original To and reject Cc/Bcc or self-replies. Thread headers and body are frozen before the existing confirmed, idempotent send workflow.
+
+Source lookup uses read-only IMAP and BODY.PEEK. RFC search covers selectable folders including archives, capped at 32 folders/20 candidates/20-second search window with bounded socket waits. Missing/ambiguous/partial evidence fails closed. Header truncation, duplicate address/automation headers, automatic messages and delivery reports cannot authorize a reply. Source body omission is explicit. No schema migration or new delivery path.
+
+Validation: 108 backend tests passed, one PostgreSQL-specific test skipped locally; full Go suite passed; four installer/release-bundle tests passed. Fresh independent review found header truncation/duplicate-header and historical-context issues; all were fixed, and final 20 source-specific tests passed. Tests include immutable headers, same-key one-transport behavior, cross-token context isolation, Reply-To choice, duplicate/partial MID search, and archive lookup.
+
+Production: API-only layered image fmg-agent:thread-reply-0815 on existing policy-0813. Existing source hashes matched the local baseline. Environment comparison passed. Closed runtime admission under database locks, verified zero active sends/leases, replaced API only, verified health, then restored prior dispatch/send flags. All mail, dispatch, monitor and enrichment worker container IDs preserved. Old cancelled batches remain cancelled. No real emails sent by verification.
+
+Rollback: previous API image/config and original runtime flags retained in /opt/fmg-thread-reply-0815, with a compose override containing only the API image. No full database backup required for this code-only, schema-preserving deployment. Public callers must upgrade CLI and Skills together; separate reply drafts are intentionally not cross-deduplicated.

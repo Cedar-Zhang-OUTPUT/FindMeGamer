@@ -45,6 +45,9 @@ func runEmailReply(ctx context.Context, client *Client, args []string, out, diag
 	case "reply-preview":
 		input := flags.String("input", "", "JSON variables or explicitly confirmed custom text")
 		id := flags.String("reply-id", "", "server reply ID")
+		inboxID := flags.String("inbox-id", "", "Inbox message ID")
+		sentID := flags.String("sent-id", "", "Sent message ID")
+		messageID := flags.String("message-id", "", "RFC Message-ID including angle brackets")
 		selection := draftSelectionFlags(flags)
 		recipient := flags.String("recipient-mode", "", "sender (default) or explicitly selected reply_to")
 		if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || *input == "" {
@@ -80,8 +83,22 @@ func runEmailReply(ctx context.Context, client *Client, args []string, out, diag
 			}
 			return nil
 		}
-		if err := merge("reply_id", *id, true); err != nil {
-			return writeError(diagnostics, err)
+		sources := map[string]string{"reply_id": *id, "inbox_id": *inboxID, "sent_id": *sentID, "message_id": *messageID}
+		count := 0
+		for key, value := range sources {
+			if err := merge(key, value, false); err != nil {
+				return writeError(diagnostics, err)
+			}
+			if raw, present := body[key]; present {
+				text, ok := raw.(string)
+				if !ok || strings.TrimSpace(text) == "" {
+					return writeError(diagnostics, errors.New("source IDs must be nonempty strings"))
+				}
+				count++
+			}
+		}
+		if count != 1 {
+			return writeError(diagnostics, errors.New("select exactly one of --reply-id, --inbox-id, --sent-id or --message-id"))
 		}
 		if _, custom := body["text"]; custom {
 			if *selection.template != "" || *selection.version != "" {

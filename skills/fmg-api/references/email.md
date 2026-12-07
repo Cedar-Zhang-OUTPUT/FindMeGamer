@@ -21,7 +21,7 @@ Detail includes plain `text` and/or raw `html`, decoded headers (including Reply
 
 Both reads use read-only folder selection and BODY.PEEK. They do not mark read, move/delete mail, send messages, alter monitor cursors, classify replies, change safety holds or consume Gemini quota. Inbox/Sent share two read slots per API process to leave task/send requests available. `inbox_read_busy` / `sent_read_busy` (503) provide a retry delay; retry only the same read with bounded recovery, respecting that delay. Apply the existing 2, 5, 10 second / at most three retries policy to retryable read failures. Authentication/configuration errors need administrator review; never retry in an unbounded loop or start a sending job to test connectivity.
 
-Inbox `id`, raw header `Message-ID` and FMG `server reply ID` are distinct. Only an existing server reply ID can be used for `email reply` / `reply-preview`; this feature does not turn an arbitrary Inbox item into a reply source. For CRM maintenance, save the mailbox, folder message ID and source content, then verify creator/game/thread linkage. Unmatched, automatic and bounce messages must not be counted as human replies. Do not invent task/reply IDs or advance a complete-mail-review cutoff after scanning only the first page.
+Folder IDs and server reply IDs are distinct. Backend/CLI 0.8.15+ supports `reply-preview --inbox-id ID`, `--sent-id ID` or `--message-id "<RFC-ID>"` with email:read + email:send. Read the reply reference before use. Do not count automatic mail or bounces as human replies.
 
 ## Sent folder access
 
@@ -136,4 +136,4 @@ fmg email send --preview-id PREVIEW_ID --confirm --idempotency-key UNIQUE_KEY
 fmg email receipt --idempotency-key UNIQUE_KEY
 ```
 
-A preview is not permission to send. On a connection failure, reconcile with the original idempotency key; never create a replacement to retry an uncertain send. `unknown` requires investigation. Mailbox holds, invalid-recipient protection, pacing and Sent-copy reporting still apply. Custom mail starts a new conversation; to reply in an existing conversation use `reply-preview --reply-id` instead. This input is for individual previews, not outreach tasks. Do not replace approved campaign template wording with custom content without user instruction.
+A preview is not permission to send. On a connection failure, reconcile with the original idempotency key; never create a replacement to retry an uncertain send. `unknown` requires investigation. Mailbox holds, invalid-recipient protection, pacing and Sent-copy reporting still apply. Custom mail starts a new conversation; to reply in an existing conversation use `reply-preview` with a verified source selector instead. This input is for individual previews, not outreach tasks. Do not replace approved campaign template wording with custom content without user instruction.

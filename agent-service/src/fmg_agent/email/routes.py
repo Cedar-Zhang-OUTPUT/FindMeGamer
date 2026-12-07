@@ -128,7 +128,10 @@ class PreviewRequest(BaseModel):
 
 class ReplyPreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    reply_id: str = Field(min_length=1, max_length=36)
+    reply_id: str | None = Field(default=None, min_length=1, max_length=36)
+    inbox_id: str | None = Field(default=None, min_length=1, max_length=80)
+    sent_id: str | None = Field(default=None, min_length=1, max_length=80)
+    message_id: str | None = Field(default=None, min_length=1, max_length=500)
     mailbox_id: str = Field(min_length=1, max_length=40)
     template_id: str | None = Field(default=None, max_length=100)
     template_version: str | None = Field(default=None, max_length=40)
@@ -137,6 +140,26 @@ class ReplyPreviewRequest(BaseModel):
     body_format: Literal["plain_text", "markdown"] = "plain_text"
     text_confirmed: Literal[True] | None = None
     recipient_mode: Literal["sender", "reply_to"] = "sender"
+
+    @model_validator(mode="after")
+    def source_choice(self):
+        from .threading import valid_message_id
+
+        if (
+            sum(
+                v is not None
+                for v in (self.reply_id, self.inbox_id, self.sent_id, self.message_id)
+            )
+            != 1
+        ):
+            raise ValueError(
+                "Select exactly one reply_id, inbox_id, sent_id or message_id."
+            )
+        if self.message_id is not None and not valid_message_id(self.message_id):
+            raise ValueError(
+                "Use a complete RFC Message-ID enclosed in angle brackets."
+            )
+        return self
 
     @model_validator(mode="after")
     def content_choice(self):
@@ -174,6 +197,14 @@ def create_reply_preview(
     principal: Principal = Depends(require_scope("email:send")),
 ):
     from .replies import create_reply_preview as prepare
+    from ..errors import ApiError
+
+    if body.reply_id is None and "email:read" not in principal.scopes:
+        raise ApiError(
+            403,
+            "insufficient_scope",
+            "Mailbox replies require email:read and email:send.",
+        )
 
     return result(
         request,

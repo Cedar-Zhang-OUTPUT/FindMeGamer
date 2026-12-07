@@ -261,7 +261,7 @@ fmg email send --preview-id PREVIEW_ID --confirm --idempotency-key UNIQUE_KEY
 fmg email receipt --idempotency-key UNIQUE_KEY
 ```
 
-A preview is not permission to send. On a connection failure, reconcile with the original idempotency key; never create a replacement to retry an uncertain send. `unknown` requires investigation. Mailbox holds, invalid-recipient protection, pacing and Sent-copy reporting still apply. Custom mail starts a new conversation; to reply in an existing conversation use `reply-preview --reply-id` instead. This input is for individual previews, not outreach tasks. Do not replace approved campaign template wording with custom content without user instruction.
+A preview is not permission to send. On a connection failure, reconcile with the original idempotency key; never create a replacement to retry an uncertain send. `unknown` requires investigation. Mailbox holds, invalid-recipient protection, pacing and Sent-copy reporting still apply. Custom mail starts a new conversation; to reply in an existing conversation use `reply-preview` with a verified source selector instead. This input is for individual previews, not outreach tasks. Do not replace approved campaign template wording with custom content without user instruction.
 
 ## Custom batch templates
 
@@ -294,3 +294,19 @@ Creation freezes the template and every rendered email; it does not send. Review
 ### Delivery policy
 
 `fmg email delivery-policy [--recipient EMAIL]` reads the shared daily budget and sender/provider holds, optionally checking recipient suppression. Requires `email:send` and a compatible backend. This does not resume sending. All mailboxes share 500 transport attempts per Asia/Shanghai day; failures and unknown outcomes count. New previews carry a mandatory unsubscribe footer and one-click headers; legacy drafts require new previews and approval. See the bundled Skill's `references/delivery-policy.md` for reconciliation and retry rules.
+
+## Reply from Inbox, Sent or Message-ID (0.8.15)
+
+Use exactly one `--reply-id`, `--inbox-id`, `--sent-id` or `--message-id`, plus explicit `--mailbox`. New mailbox-wide sources require both email:read and email:send; legacy reply IDs retain token ownership checks.
+
+```sh
+fmg email reply-preview --inbox-id INBOX_ID --mailbox liminal --input reply.json
+fmg email reply-preview --sent-id SENT_ID --mailbox second --input reply.json
+fmg email reply-preview --message-id '<parent@example.com>' --mailbox second --input reply.json
+fmg email send --preview-id PREVIEW_ID --confirm --idempotency-key UNIQUE_KEY
+fmg email receipt --idempotency-key UNIQUE_KEY
+```
+
+`reply.json` contains a versioned reply template's variables or confirmed custom text (`text`, `text_confirmed: true`, optional `body_format: "markdown"`). Review the complete frozen sender, actual recipient, subject, content and original-message context before sending. Include the required company postal address; unsubscribe and sending protection remain active.
+
+Incoming replies default to From with explicit Reply-To selection. Sent follow-ups use the original single To; multi-recipient/CC/BCC and self-replies are rejected. RFC IDs must be found and verified in the selected mailbox (including archives); missing, ambiguous or over-budget lookups create no preview. IMAP reads never mark mail read. Unassociated threads have null task/creator linkage: save preview and receipt IDs. After disconnects query the original idempotency key, never create a replacement preview or automatically resend unknown.

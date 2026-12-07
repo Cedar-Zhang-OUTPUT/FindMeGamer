@@ -8,6 +8,7 @@ import hashlib
 import imaplib
 import re
 import ssl
+from time import monotonic
 from threading import BoundedSemaphore
 from email import policy
 from email.parser import BytesParser
@@ -81,13 +82,40 @@ def _records(data, prefix, kind, *, full=False):
             "References",
         )
         headers = {name: str(message.get(name, "")) for name in header_names}
+        from .threading import read_thread_headers
+
         record = {
             "id": f"{prefix}:{int(uid[1])}",
             "uid": int(uid[1]),
+            "thread_headers": read_thread_headers(message),
+            "address_headers_ambiguous": any(
+                len(message.get_all(n, [])) > 1
+                for n in (
+                    "From",
+                    "To",
+                    "Cc",
+                    "Bcc",
+                    "Reply-To",
+                    "Message-ID",
+                    "Auto-Submitted",
+                    "Precedence",
+                )
+            ),
+            "automatic": (
+                str(message.get("Auto-Submitted", "no")).lower() != "no"
+                or str(message.get("Precedence", "")).lower()
+                in {"bulk", "list", "junk"}
+                or message.get_content_type() == "multipart/report"
+                or any(
+                    p.get_content_type() == "message/delivery-status"
+                    for p in message.walk()
+                )
+            ),
             "size": int(size[1]),
             "headers": {name: value[:2000] for name, value in headers.items()},
             "headers_truncated": any(len(value) > 2000 for value in headers.values())
-            or (not full and len(raw) >= HEADER_LIMIT),
+            or (not full and len(raw) >= HEADER_LIMIT)
+            or (full and not re.search(rb"\r?\n\r?\n", raw)),
         }
         if full:
             record["body_omitted"] = int(size[1]) > len(raw)
@@ -106,11 +134,24 @@ def _records(data, prefix, kind, *, full=False):
 
 
 def read_folder(
-    settings, mailbox_id, kind, *, limit=20, cursor=None, message_id=None, connect=None
+    settings,
+    mailbox_id,
+    kind,
+    *,
+    limit=20,
+    cursor=None,
+    message_id=None,
+    connect=None,
+    rfc_message_id=None,
 ):
     if kind not in {"inbox", "sent"}:
         raise ValueError("Only Inbox and Sent reads are supported")
     folder_name = settings.imap_folder if kind == "inbox" else settings.imap_sent_folder
+    if rfc_message_id is not None:
+        from .threading import valid_message_id
+
+        if not valid_message_id(rfc_message_id) or cursor or message_id:
+            raise _error(kind, "reference_invalid", 422)
     if cursor and message_id:
         raise _error(kind, "reference_invalid", 422)
     if not 1 <= limit <= 50:
@@ -148,6 +189,8 @@ def read_folder(
             )
         except imaplib.IMAP4.error:
             raise _error(kind, "auth_failed", 503) from None
+        if rfc_message_id is not None:
+            return _find_message(client, settings, mailbox_id, rfc_message_id)
         status, _ = client.select(folder, readonly=True)
         if status != "OK":
             raise _error(kind, "folder_unavailable", 503)
@@ -211,3 +254,86 @@ def read_folder(
 
 def read_inbox(settings, mailbox_id, **kwargs):
     return read_folder(settings, mailbox_id, "inbox", **kwargs)
+
+
+def _find_message(client, settings, mailbox_id, target):
+    """Exact Message-ID across selectable folders, bounded and read-only.
+
+    SEARCH HEADER is substring-based; every candidate must be fetched and checked.
+    An incomplete search never pretends to establish absence or uniqueness.
+    """
+    deadline = monotonic() + 20
+    status, rows = client.list()
+    if status != "OK":
+        raise _error("thread")
+    folders = [
+        settings.imap_folder,
+        settings.imap_sent_folder,
+        *settings.imap_extra_folders,
+    ]
+    for row in rows or []:
+        if not isinstance(row, bytes):
+            raise _error("thread", "lookup_incomplete", 409)
+        match = re.fullmatch(rb'\(([^)]*)\)\s+(?:"(?:[^"\\]|\\.)*"|NIL)\s+(.*)', row)
+        if not match:
+            raise _error("thread", "lookup_incomplete", 409)
+        if b"\\noselect" in match[1].lower():
+            continue
+        name = match[2].decode("ascii")
+        if name.startswith('"') and name.endswith('"'):
+            name = re.sub(r"\\(.)", r"\1", name[1:-1])
+        folders.append(name)
+    folders = list(dict.fromkeys(folders))
+    if len(folders) > 32:
+        raise _error("thread", "lookup_incomplete", 409)
+    matches = []
+    budget = 20
+    for folder in folders:
+        if monotonic() > deadline:
+            raise _error("thread", "lookup_incomplete", 409)
+        if client.select(_quote(folder), readonly=True)[0] != "OK":
+            raise _error("thread", "lookup_incomplete", 409)
+        validity = _number(client, "UIDVALIDITY", "thread")
+        status, data = client.uid(
+            "SEARCH", None, "HEADER", "Message-ID", _quote(target)
+        )
+        if status != "OK" or not data or not isinstance(data[0], bytes):
+            raise _error("thread")
+        uids = data[0].split()
+        if len(uids) > budget or any(not v.isdigit() for v in uids):
+            raise _error("thread", "lookup_incomplete", 409)
+        budget -= len(uids)
+        identity = _identity(
+            mailbox_id,
+            folder,
+            f"{settings.imap_host.lower()}:{settings.imap_port}:{settings.imap_username.casefold()}",
+        )
+        for uid in uids:
+            if monotonic() > deadline:
+                raise _error("thread", "lookup_incomplete", 409)
+            status, data = client.uid(
+                "FETCH", uid.decode(), f"(UID RFC822.SIZE BODY.PEEK[]<0.{BODY_LIMIT}>)"
+            )
+            if status != "OK":
+                raise _error("thread")
+            records = [
+                r
+                for r in _records(data, f"{identity}:{validity}", "thread", full=True)
+                if r["uid"] == int(uid)
+            ]
+            if len(records) != 1:
+                raise _error("thread", "lookup_incomplete", 409)
+            record = records[0]
+            if record["headers_truncated"] or record["address_headers_ambiguous"]:
+                raise _error("thread", "lookup_incomplete", 409)
+            if record["thread_headers"]["message_id"] == target:
+                matches.append(
+                    {"mailbox_id": mailbox_id, "folder": folder, "message": record}
+                )
+            if len(matches) > 1:
+                raise _error("thread", "message_ambiguous", 409)
+    if monotonic() > deadline:
+        raise _error("thread", "lookup_incomplete", 409)
+    if not matches:
+        raise _error("thread", "message_not_found", 404)
+    return matches[0]
