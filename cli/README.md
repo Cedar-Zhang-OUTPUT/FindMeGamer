@@ -310,3 +310,31 @@ fmg email receipt --idempotency-key UNIQUE_KEY
 `reply.json` contains a versioned reply template's variables or confirmed custom text (`text`, `text_confirmed: true`, optional `body_format: "markdown"`). Review the complete frozen sender, actual recipient, subject, content and original-message context before sending. Include the required company postal address; unsubscribe and sending protection remain active.
 
 Incoming replies default to From with explicit Reply-To selection. Sent follow-ups use the original single To; multi-recipient/CC/BCC and self-replies are rejected. RFC IDs must be found and verified in the selected mailbox (including archives); missing, ambiguous or over-budget lookups create no preview. IMAP reads never mark mail read. Unassociated threads have null task/creator linkage: save preview and receipt IDs. After disconnects query the original idempotency key, never create a replacement preview or automatically resend unknown.
+
+## Mailbox folders and creator verification (0.8.16 development)
+
+`email folder list --mailbox ID` discovers Unicode folder paths and delimiters.
+`email folder read --mailbox ID --folder PATH` lists bounded pages; `--id ID`
+reads the body without marking it read. `--cursor` continues sparse UID windows.
+
+`folder create`, `rename --target PATH`, `delete`, and `move --target PATH
+--input ids.json` prepare operations with explicit `--mailbox ID --folder PATH`.
+The input file for move is a JSON array of 1–100 IDs from that source folder.
+Review and persist the returned operation ID, then:
+
+```sh
+fmg email folder execute --id OPERATION_ID --confirm
+fmg email folder receipt --id OPERATION_ID
+```
+
+Requires backend migration 0015 and explicit `email:manage` for mutations;
+`email:read` remains read-only. No existing token is automatically expanded.
+Previews expire after 10 minutes. Receipt states are preview/executing/completed/
+failed/unknown; executing and unknown exit 7 and must not trigger replacement
+writes. Empty leaf deletion only; protected folders and recursive deletion are
+rejected. No EXPUNGE fallback or SMTP is used. Re-list IDs after moves/renames.
+
+Read [the management and identity verification guide](../skills/fmg-api/references/mailbox-management.md)
+before organizing proactive Key requests. Official contact-email matches,
+third-party-only/unresolved results and suspected impersonation are separate
+classes; classification alone never authorizes Key delivery.

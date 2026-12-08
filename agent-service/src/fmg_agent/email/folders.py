@@ -143,10 +143,17 @@ def read_folder(
     message_id=None,
     connect=None,
     rfc_message_id=None,
+    folder_name=None,
 ):
-    if kind not in {"inbox", "sent"}:
+    if kind not in {"inbox", "sent", "folder"}:
         raise ValueError("Only Inbox and Sent reads are supported")
-    folder_name = settings.imap_folder if kind == "inbox" else settings.imap_sent_folder
+    if kind == "folder" and not folder_name:
+        raise _error(kind, "reference_invalid", 422)
+    folder_name = (
+        folder_name
+        if kind == "folder"
+        else (settings.imap_folder if kind == "inbox" else settings.imap_sent_folder)
+    )
     if rfc_message_id is not None:
         from .threading import valid_message_id
 

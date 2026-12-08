@@ -106,10 +106,10 @@ def cutover_lock(sessions, registry):
 
 
 def ready(session, registry):
-    if (
-        session.scalar(text("SELECT version_num FROM alembic_version"))
-        != "0014_delivery_policy"
-    ):
+    if session.scalar(text("SELECT version_num FROM alembic_version")) not in {
+        "0014_delivery_policy",
+        "0015_mail_operations",
+    }:
         raise ValueError("Schema mismatch")
     result = backfill_mailboxes(session, registry)
     if result["previews"] or result["tasks"] or not result["unchanged"]:

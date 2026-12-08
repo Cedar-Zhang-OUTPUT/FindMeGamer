@@ -128,7 +128,7 @@ def test_postgres_migration_repeat_and_auth_roundtrip():
             }
             assert (
                 conn.scalar(text(f'SELECT version_num FROM "{schema}".alembic_version'))
-                == "0014_delivery_policy"
+                == "0015_mail_operations"
             )
             legacy = conn.execute(
                 text(

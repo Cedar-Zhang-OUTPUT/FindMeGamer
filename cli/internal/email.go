@@ -21,6 +21,9 @@ func runEmail(ctx context.Context, args []string, out, diagnostics io.Writer) in
 		return writeError(diagnostics, &APIError{Code: "login_required", Message: err.Error(), Exit: 3})
 	}
 	client := newClient(config)
+	if args[0] == "folder" {
+		return runMailboxFolders(ctx, client, args[1:], out, diagnostics)
+	}
 	if args[0] == "delivery-policy" {
 		return runDeliveryPolicy(ctx, client, args[1:], out, diagnostics)
 	}

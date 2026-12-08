@@ -550,3 +550,118 @@ async def unsubscribe_post(token: str, request: Request):
         '<!doctype html><html lang="en"><title>Unsubscribe</title><p>Your request has been processed. Future outreach will be stopped for valid links. Mail already in transit cannot be recalled.</p></html>',
         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
     )
+
+
+# Mailbox mutations require a separate scope; email:read never permits writes.
+from . import mail_management
+
+
+class MailOperationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mailbox_id: str = Field(min_length=1, max_length=40)
+    action: Literal["create", "rename", "delete", "move"]
+    folder: str = Field(min_length=1, max_length=512)
+    target: str | None = Field(default=None, min_length=1, max_length=512)
+    message_ids: list[str] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def valid_operation(self):
+        if bool(self.target) != (self.action in {"rename", "move"}):
+            raise ValueError("Only rename/move require target.")
+        if bool(self.message_ids) != (self.action == "move") or any(
+            not 1 <= len(i) <= 80 for i in self.message_ids
+        ):
+            raise ValueError(
+                "Move requires 1–100 listed message IDs; other actions accept none."
+            )
+        return self
+
+
+@router.get("/folders")
+def folders_list(
+    request: Request,
+    mailbox_id: str = Query(min_length=1, max_length=40),
+    principal: Principal = Depends(require_scope("email:read")),
+):
+    config = request.app.state.mailboxes.current().settings_for(mailbox_id)
+    return result(request, mail_management.folder_list(config))
+
+
+@router.get("/folder-messages")
+def folder_messages(
+    request: Request,
+    mailbox_id: str = Query(min_length=1, max_length=40),
+    folder: str = Query(min_length=1, max_length=512),
+    limit: int = Query(default=20, ge=1, le=50),
+    cursor: str | None = Query(default=None, max_length=80),
+    message_id: str | None = Query(default=None, max_length=80),
+    principal: Principal = Depends(require_scope("email:read")),
+):
+    from .folders import read_folder
+
+    config = request.app.state.mailboxes.current().settings_for(mailbox_id)
+    return result(
+        request,
+        read_folder(
+            config,
+            mailbox_id,
+            "folder",
+            folder_name=mail_management.wire(folder),
+            limit=limit,
+            cursor=cursor,
+            message_id=message_id,
+        ),
+    )
+
+
+@router.post("/folder-operations")
+def folder_preview(
+    body: MailOperationRequest,
+    request: Request,
+    principal: Principal = Depends(require_scope("email:manage")),
+):
+    config = request.app.state.mailboxes.current().settings_for(body.mailbox_id)
+    return result(
+        request,
+        mail_management.prepare(
+            request.app.state.sessions, principal.id, config, body.model_dump()
+        ),
+    )
+
+
+@router.get("/folder-operations/{operation_id}")
+def folder_receipt(
+    operation_id: str,
+    request: Request,
+    principal: Principal = Depends(require_scope("email:manage")),
+):
+    return result(
+        request,
+        mail_management.receipt(request.app.state.sessions, principal.id, operation_id),
+    )
+
+
+class ConfirmFolderOperation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm: Literal[True]
+
+
+@router.post("/folder-operations/{operation_id}/execute")
+def folder_execute(
+    operation_id: str,
+    body: ConfirmFolderOperation,
+    request: Request,
+    principal: Principal = Depends(require_scope("email:manage")),
+):
+    existing = mail_management.receipt(
+        request.app.state.sessions, principal.id, operation_id
+    )
+    config = request.app.state.mailboxes.current().settings_for(
+        existing["preview"]["mailbox_id"]
+    )
+    return result(
+        request,
+        mail_management.execute(
+            request.app.state.sessions, principal.id, operation_id, config
+        ),
+    )

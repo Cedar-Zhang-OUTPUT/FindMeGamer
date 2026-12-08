@@ -93,7 +93,7 @@ def check_readiness(settings, sessions, *, registry=None):
     registry = registry or MailboxRegistry.load(settings)
     with sessions() as session:
         revision = session.scalar(text("SELECT version_num FROM alembic_version"))
-        if revision != "0014_delivery_policy":
+        if revision not in {"0014_delivery_policy", "0015_mail_operations"}:
             raise RuntimeError("Mail runtime schema migration is required")
         if session.get(MailRuntime, 1) is None:
             raise RuntimeError("Mail runtime singleton is missing")
