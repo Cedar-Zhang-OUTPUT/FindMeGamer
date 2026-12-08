@@ -1,4 +1,4 @@
-# Mailbox folders and batch moves (development: 0.8.16)
+# Mailbox folders and batch moves (0.8.16)
 
 Requires the corresponding upgraded backend and database migration. Read operations require `email:read`; mutations require the separately granted `email:manage` scope. Existing tokens do not gain management rights automatically. Folder operations do not send mail, release sending holds, or grant Key distribution permission.
 

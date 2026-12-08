@@ -311,7 +311,7 @@ fmg email receipt --idempotency-key UNIQUE_KEY
 
 Incoming replies default to From with explicit Reply-To selection. Sent follow-ups use the original single To; multi-recipient/CC/BCC and self-replies are rejected. RFC IDs must be found and verified in the selected mailbox (including archives); missing, ambiguous or over-budget lookups create no preview. IMAP reads never mark mail read. Unassociated threads have null task/creator linkage: save preview and receipt IDs. After disconnects query the original idempotency key, never create a replacement preview or automatically resend unknown.
 
-## Mailbox folders and creator verification (0.8.16 development)
+## Mailbox folders and creator verification (0.8.16)
 
 `email folder list --mailbox ID` discovers Unicode folder paths and delimiters.
 `email folder read --mailbox ID --folder PATH` lists bounded pages; `--id ID`

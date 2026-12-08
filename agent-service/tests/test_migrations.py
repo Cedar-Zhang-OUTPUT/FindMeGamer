@@ -125,6 +125,7 @@ def test_postgres_migration_repeat_and_auth_roundtrip():
                 "email_bounce_retries",
                 "mailbox_identities",
                 "mail_runtime",
+                "mail_operations",
             }
             assert (
                 conn.scalar(text(f'SELECT version_num FROM "{schema}".alembic_version'))

@@ -1,6 +1,6 @@
-# Mailbox management and proactive identity verification — 0.8.16 candidate
+# Mailbox management and proactive identity verification — 0.8.16
 
-Status: local implementation; not deployed/published by this change.
+Status: production deployed and smoke-tested on 2026-12-08; CLI and Skills release 0.8.16.
 
 Adds mailbox-wide folder discovery, arbitrary-folder read-only listing/body reads,
 previewed folder create/rename/empty-delete and batch native UID MOVE (1–100 IDs).
@@ -9,7 +9,7 @@ are unchanged. Empty leaf deletion only; special/configured folders protected.
 No recursive deletion, message purge, copy/delete fallback or EXPUNGE.
 
 New scope `email:manage` is explicitly required for all mutation preview/execute/
-receipt routes. It is not granted to existing Agents. Reading retains `email:read`.
+receipt routes. Production grants it explicitly to the existing shared external-Agent token after smoke validation. Reading retains `email:read`.
 Migration 0015 creates only `mail_operations` and its owner index. Operation IDs
 are token-owned, frozen, expiring previews and single-use CAS execution keys.
 Disconnects after writes yield unknown; crashes can leave executing. Neither is
@@ -40,4 +40,6 @@ preview and execution. Reads remain bounded; large bodies may be omitted. Moving
 unprocessed replies/bounces outside monitored folders can affect ingestion; record
 evidence first. Management does not automatically change the monitor's scope.
 
-Validation: 44 targeted backend tests passed (including old/new schema readiness compatibility); full Go suite passed; installer tests 3 passed; fresh local SQLite migration reached 0015. Full backend run: 714 passed, 70 skipped, 14 setup errors because dedicated PostgreSQL/Redis environment variables were absent (not test assertion failures). These integration checks remain required for rollout. Four-platform CLI and Skill local release assets built; not uploaded.
+Validation: 44 targeted backend tests passed (including old/new schema readiness compatibility); full Go suite passed; installer tests 3 passed; fresh local SQLite migration reached 0015. Full backend run: 714 passed, 70 skipped, 14 setup errors because dedicated PostgreSQL/Redis environment variables were absent (not test assertion failures). Release integration checks: Linux PostgreSQL 17 / Redis 7 migration, multi-agent and queue isolation checks passed (34 tests before deployment tooling began); deployment tooling and real backup/restore checks passed separately (43 tests). The legacy resource-budget baseline was excluded because it assumes the older enrichment concurrency. Four-platform CLI and Skill assets built and checksums verified.
+
+Production validation: additive migration reached 0015 with historical email_sends count unchanged. API uses fmg-agent:mail-folders-0816; mail/dispatch/monitor use fmg-agent:mail-compat-0816. Enrichment uses fmg-agent:enrichment-compat-0816, changing only schema-readiness compatibility and preserving its 10 execution slots/configuration. All roles passed readiness. Both mailboxes passed synthetic IMAP create/read/MOVE/rename/empty-delete, replay, permission, attachment/flag preservation and cleanup checks; no SMTP test calls or real-message mutations. Temporary test tokens revoked. Original runtime gates restored; no task-level pause was cleared. Full predeployment database dump validated and retained under /opt/fmg-mail-folders-0816/backup.
