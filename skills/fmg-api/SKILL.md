@@ -19,6 +19,8 @@ description: Use when calling the company fmg CLI for YouTube, X, Twitch, Steam,
 
 **Proactive creator identity verification:** before distributing Keys to people who contact us first, follow [identity verification and folder management](references/mailbox-management.md). Compare actual From/Reply-To with the complete official channel/site email and exact-address web searches. Separate official matches, third-party-only/unresolved evidence, and explicit impersonation discrepancies; not-found is not fraud. Preserve source URLs and never send a Key based only on a claimed channel or similar address.
 
+**Task pause/stop (0.8.17):** use `outreach task pause TASK_ID --confirm` or `stop TASK_ID --confirm` when requested. Pause retains pending recipients; stop is terminal. Poll the summary until in-flight work drains; never auto-resume or clear other protections. Read [task controls](references/outreach.md#task-controls-0817).
+
 **Mailbox management (0.8.16):** `email folder` adds arbitrary-folder reading and previewed create/rename/empty-delete/batch-MOVE operations. Reads use `email:read`; writes require new `email:manage` permission and the upgraded backend. Save operation IDs before confirmed execution; reconcile unknown outcomes instead of repeating writes. Read the management reference before using these commands. Check the installed CLI and backend availability before using these commands.
 
 # FMG API

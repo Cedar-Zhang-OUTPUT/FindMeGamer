@@ -338,3 +338,16 @@ Read [the management and identity verification guide](../skills/fmg-api/referenc
 before organizing proactive Key requests. Official contact-email matches,
 third-party-only/unresolved results and suspected impersonation are separate
 classes; classification alone never authorizes Key delivery.
+
+## Task pause and stop (0.8.17)
+
+```sh
+fmg outreach task pause TASK_ID --confirm
+fmg outreach task stop TASK_ID --confirm
+fmg outreach task get TASK_ID --summary
+```
+
+Pause retains pending recipients; stop is terminal. Already-reserved work may
+finish: verify sending/retry_sending are zero. History is retained. Owner-scoped
+controls do not clear global maintenance or provider protection. Resume paused
+tasks only on user request with start, the reviewed revision and confirmation.

@@ -50,6 +50,8 @@ fmg outreach task create --input batch.json --idempotency-key KEY [--mailbox ID 
 fmg outreach task list
 fmg outreach task get TASK_ID [--summary]
 fmg outreach task start TASK_ID --revision REVISION --confirm
+fmg outreach task pause TASK_ID --confirm
+fmg outreach task stop TASK_ID --confirm
 
 Default: one upstream page, JSON stdout, diagnostics stderr.
 With --max-pages: NDJSON, one whole response envelope per page.

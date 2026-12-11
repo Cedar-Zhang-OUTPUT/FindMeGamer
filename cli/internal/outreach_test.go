@@ -102,3 +102,28 @@ func TestCustomBatchTemplateSelection(t *testing.T) {
 		t.Fatal(calls)
 	}
 }
+
+func TestOutreachPauseStopRequireConfirmation(t *testing.T) {
+	for _, action := range []string{"pause", "stop"} {
+		t.Run(action, func(t *testing.T) {
+			calls := 0
+			setup(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				var body map[string]any
+				json.NewDecoder(r.Body).Decode(&body)
+				if r.Method != "POST" || r.URL.Path != "/v1/outreach/tasks/task-one/"+action || body["confirm"] != true {
+					t.Fatal("incorrect task control")
+				}
+				w.Write([]byte(`{"data":{"state":"paused","control":{"in_flight":0}},"meta":{}}`))
+			})
+			var out, diag bytes.Buffer
+			args := []string{"outreach", "task", action, "task-one"}
+			if code := Run(args, strings.NewReader(""), &out, &diag); code != 2 || calls != 0 {
+				t.Fatal("unconfirmed mutation")
+			}
+			if code := Run(append(args, "--confirm"), strings.NewReader(""), &out, &diag); code != 0 || calls != 1 {
+				t.Fatal(code, diag.String())
+			}
+		})
+	}
+}

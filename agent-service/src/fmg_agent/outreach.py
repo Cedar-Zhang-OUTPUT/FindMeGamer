@@ -147,6 +147,11 @@ class TaskInput(BaseModel):
         return self
 
 
+class TaskControl(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm: Literal[True]
+
+
 class Approval(BaseModel):
     model_config = ConfigDict(extra="forbid")
     confirm: Literal[True]
@@ -161,8 +166,11 @@ def digest(value):
     return sha256(value.encode()).hexdigest()
 
 
-def owned(session, task_id, token_id):
-    task = session.get(OutreachTask, task_id)
+def owned(session, task_id, token_id, *, lock=False):
+    query = select(OutreachTask).where(OutreachTask.id == task_id, OutreachTask.token_id == token_id)
+    if lock:
+        query = query.with_for_update()
+    task = session.scalar(query)
     if task is None or task.token_id != token_id:
         raise ApiError(404, "task_not_found", "Task was not found.")
     return task
@@ -597,6 +605,7 @@ def list_tasks(request: Request, principal: Principal = Depends(owner)):
             entries.append(
                 {
                     "id": task.id,
+                    "state": task.state,
                     "name": task.name,
                     "mailbox_id": task.mailbox_id,
                     "sender": sender,
@@ -647,6 +656,38 @@ def get_task(
     return result(request, data)
 
 
+def control_task(request, task_id, principal, target):
+    sessions = request.app.state.sessions
+    with sessions() as session:
+        # Serialize with transport reservation and start/stop. An already
+        # reserved transport may finish, but no new reservation can pass.
+        task = owned(session, task_id, principal.id, lock=True)
+        previous = task.state
+        terminal = {"stopped", "cancelled", "terminated", "completed", "finished_with_issues"}
+        if task.state not in terminal:
+            task.state = target
+        session.commit()
+    data = view(sessions, task_id, principal.id, summary=True)
+    data["control"] = {
+        "previous_state": previous,
+        "requested_state": target,
+        "in_flight": data["stats"]["sending"] + data["stats"].get("retry_sending", 0),
+        "already_in_flight_may_finish": True,
+        "history_preserved": True,
+    }
+    return result(request, data)
+
+
+@router.post("/v1/outreach/tasks/{task_id}/pause")
+def pause_task(request: Request, task_id: str, body: TaskControl, principal: Principal = Depends(owner)):
+    return control_task(request, task_id, principal, "paused")
+
+
+@router.post("/v1/outreach/tasks/{task_id}/stop")
+def stop_task(request: Request, task_id: str, body: TaskControl, principal: Principal = Depends(owner)):
+    return control_task(request, task_id, principal, "stopped")
+
+
 @router.post("/v1/outreach/tasks/{task_id}/start")
 def start_task(
     request: Request,
@@ -656,12 +697,18 @@ def start_task(
 ):
     sessions, settings = request.app.state.sessions, request.app.state.settings
     with sessions() as session:
-        task = owned(session, task_id, principal.id)
+        # Match send reservation lock order: policy before task/sender locks.
+        from .email import policy
+
+        policy.locked(session)
+        task = owned(session, task_id, principal.id, lock=True)
         if task.revision != body.revision:
             raise ApiError(
                 409, "revision_mismatch", "Review and confirm this exact task revision."
             )
-        if task.state in {"awaiting_approval", "blocked"}:
+        if task.state not in {"awaiting_approval", "blocked", "paused", "sending"}:
+            raise ApiError(409, "task_not_resumable", "This task cannot be restarted. Its history is preserved.")
+        if task.state in {"awaiting_approval", "blocked", "paused"}:
             from .email.safety import check
             from .email.identity import preview_mailbox
 

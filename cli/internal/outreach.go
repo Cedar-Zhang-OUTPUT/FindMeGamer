@@ -14,7 +14,7 @@ import (
 
 func runOutreach(ctx context.Context, args []string, out, diagnostics io.Writer) int {
 	if len(args) < 2 || args[0] != "task" {
-		return writeError(diagnostics, errors.New("use outreach task create|get|list|start"))
+		return writeError(diagnostics, errors.New("use outreach task create|get|list|start|pause|stop"))
 	}
 	method, path := http.MethodGet, "/v1/outreach/tasks"
 	var body any
@@ -62,6 +62,17 @@ func runOutreach(ctx context.Context, args []string, out, diagnostics io.Writer)
 			return writeError(diagnostics, err)
 		}
 		body, key, method = object, *idempotency, http.MethodPost
+	case "pause", "stop":
+		if len(args) < 3 || strings.TrimSpace(args[2]) == "" || strings.ContainsAny(args[2], "/?#") {
+			return writeError(diagnostics, errors.New("pause/stop requires a task ID"))
+		}
+		flags := flag.NewFlagSet(args[1], flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		confirm := flags.Bool("confirm", false, "user requested this task to pause or stop")
+		if flags.Parse(args[3:]) != nil || flags.NArg() != 0 || !*confirm {
+			return writeError(diagnostics, errors.New("pause/stop requires TASK_ID --confirm"))
+		}
+		method, path, body = http.MethodPost, path+"/"+url.PathEscape(args[2])+"/"+args[1], map[string]any{"confirm": true}
 	case "start":
 		if len(args) < 3 || args[2] == "" || strings.ContainsAny(args[2], "/?#") {
 			return writeError(diagnostics, errors.New("start requires a task ID"))

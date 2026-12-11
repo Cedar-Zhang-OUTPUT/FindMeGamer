@@ -122,3 +122,21 @@ fmg outreach task start TASK_ID --revision REVIEWED_REVISION --confirm
 ```
 
 Creation freezes the template and every rendered email; it does not send. Review every recipient, sender, subject and rendered body and obtain approval for that exact revision before starting. These are new conversations; use `reply-preview` for threaded responses. Do not rewrite fixed campaign templates without user instruction. Existing tasks are unchanged. Changing any custom template text or variables under the same creation key returns a conflict; never change the key simply to retry a disconnected request. Reconcile existing tasks/receipts first, especially `unknown` or in-flight sends. Mailbox holds, pacing and bounce monitoring continue to apply. This feature requires backend/CLI 0.8.12 or newer.
+
+## Task controls (0.8.17)
+
+```sh
+fmg outreach task pause TASK_ID --confirm
+fmg outreach task stop TASK_ID --confirm
+fmg outreach task get TASK_ID --summary
+```
+
+User-requested pause/stop authorizes the corresponding command; do not ask again. Requires `email:send`, ownership of the task, and the upgraded backend. Pause preserves pending recipients. Stop is terminal: the same task cannot restart. Both preserve drafts, sends and replies, prevent new transport reservations including bounce retries, and never purge the shared queue or change other tasks/protections.
+
+Already-reserved SMTP work may finish. Poll the summary until `sending` and `retry_sending` are zero before claiming the task is drained. No recall of provider-accepted mail is possible. Stopped tasks retain `pending` counts as history but will not dispatch.
+
+On a connection failure, read the same task summary with 2/5/10-second retries (at most three). Pause/stop are idempotent, but reconcile before another action. Never recreate a batch or resend uncertain mail to resolve a timeout.
+
+Resume a paused task only after a new explicit user request: review its current summary/frozen revision and use `start TASK_ID --revision REVISION --confirm`. Existing validation, mailbox/provider holds, maintenance and daily limits still apply. Sent/failed/unknown receipts are not automatically retried. Never auto-resume after deployment or clearing maintenance. A stopped task returns `task_not_resumable`; do not clone it to bypass the decision. Task list includes stored state; summary gives effective completion/counts.
+
+These are task-level controls, not a global emergency stop. For a request to stop all sending, enumerate and pause the user's unfinished tasks, and report any other owners' tasks or standalone sends that require an administrator. Never claim global pause from one task response.
