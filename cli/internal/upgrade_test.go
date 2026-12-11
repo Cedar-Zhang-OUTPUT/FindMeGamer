@@ -7,8 +7,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -73,5 +76,64 @@ func TestVerifiedInstallPreservesOldOnBadHashOrArchive(t *testing.T) {
 	installed, _ := os.ReadFile(path)
 	if string(installed) != "new binary" {
 		t.Fatal("wrong binary")
+	}
+}
+
+type releaseTransport func(*http.Request) (*http.Response, error)
+
+func (f releaseTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestReleaseDownloadRetriesTransientAndReportsStatus(t *testing.T) {
+	for _, status := range []int{503, 404, 403, 429} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			calls := 0
+			client := &http.Client{Transport: releaseTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				code := status
+				if calls > 1 {
+					code = 200
+				}
+				h := http.Header{}
+				if status == 403 {
+					h.Set("X-RateLimit-Remaining", "0")
+				}
+				return &http.Response{StatusCode: code, Header: h, Body: io.NopCloser(strings.NewReader("ok"))}, nil
+			})}
+			b, err := downloadRelease(context.Background(), client, "https://example.com/asset")
+			if status == 503 {
+				if err != nil || string(b) != "ok" || calls != 2 {
+					t.Fatalf("%s %v %d", b, err, calls)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), fmt.Sprint(status)) || calls != 1 {
+				t.Fatalf("%v calls=%d", err, calls)
+			}
+		})
+	}
+}
+
+func TestStageReleaseVerifiesBeforeOfflineInstaller(t *testing.T) {
+	data := []byte("archive")
+	sums := []byte(fmt.Sprintf("%x  fmg-skills.tar.gz\n", sha256.Sum256(data)))
+	get := func(string) ([]byte, error) { return data, nil }
+	dir, err := stageRelease(get, sums, []string{"fmg-skills.tar.gz"}, map[string]string{"fmg-skills.tar.gz": "https://example.com/asset"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	got, _ := os.ReadFile(filepath.Join(dir, "fmg-skills.tar.gz"))
+	if !bytes.Equal(got, data) {
+		t.Fatal("missing verified archive")
+	}
+	if _, err = stageRelease(get, sums, []string{"missing.tar.gz"}, nil); err == nil {
+		t.Fatal("accepted missing checksum")
+	}
+	if _, err = stageRelease(func(string) ([]byte, error) { return []byte("corrupt"), nil }, sums, []string{"fmg-skills.tar.gz"}, nil); err == nil {
+		t.Fatal("accepted corrupt archive")
+	}
+	var out, errs bytes.Buffer
+	script := []byte("import sys,json\nprint(json.dumps(sys.argv[1:]))\n")
+	err = runSkillInstaller(context.Background(), script, fmt.Sprintf("%x", sha256.Sum256(script)), "fmg-v0.8.18", t.TempDir(), t.TempDir(), &out, &errs, dir)
+	if err != nil || !strings.Contains(out.String(), "--release-dir") {
+		t.Fatalf("%v %s", err, out.String())
 	}
 }

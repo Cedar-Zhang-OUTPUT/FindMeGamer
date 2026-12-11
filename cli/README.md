@@ -351,3 +351,8 @@ Pause retains pending recipients; stop is terminal. Already-reserved work may
 finish: verify sending/retry_sending are zero. History is retained. Owner-scoped
 controls do not clear global maintenance or provider protection. Resume paused
 tasks only on user request with start, the reviewed revision and confirmation.
+
+
+### Upgrade reliability (0.8.18)
+
+`fmg upgrade --latest --skills` downloads and verifies the complete release in the CLI, then runs the Python 3.10+ installer offline. Transient connection failures and HTTP 408/502/503/504 receive at most three attempts. HTTP 403/429 rate limits must not trigger repeated upgrade loops; wait or use the verified offline installation procedure. An explicit `--tag` skips discovery but still accesses GitHub metadata. Report the HTTP status, current version, and command on failure; never include credentials. Older clients may report only `release asset unavailable`, which does not identify the cause. Bootstrap those clients with the official release installer and verified local archives. After installation check `fmg version`, `fmg auth check`, and both Skill release markers, then reload the Skills. Upgrading must not resume paused outreach tasks.

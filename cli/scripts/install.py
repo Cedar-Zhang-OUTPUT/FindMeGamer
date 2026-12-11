@@ -211,10 +211,23 @@ def main():
                 }
             )
         )
-    except Exception:
+    except Exception as exc:
+        # Fixed categories avoid leaking proxy URLs, headers or credentials.
+        import ssl
+        import urllib.error
+        if isinstance(exc, PermissionError):
+            reason = "Destination permission denied; choose a writable bin/Skill directory."
+        elif isinstance(exc, urllib.error.HTTPError):
+            reason = f"Download returned HTTP {exc.code}; check release availability or GitHub rate limits."
+        elif isinstance(exc, (urllib.error.URLError, ssl.SSLError, TimeoutError)):
+            reason = "Download connection/TLS failed; check network, proxy and Python CA certificates."
+        elif isinstance(exc, ValueError):
+            reason = "Invalid tag, archive or checksum; check the release bundle."
+        else:
+            reason = "Local installation failed; check Python version and destination paths."
         p.exit(
             1,
-            "Installation failed. Check tag, connection, checksums and destination permissions; no credentials were printed.\n",
+            "Installation failed. " + reason + " Verify CLI and both Skills before retrying; credentials were not printed.\n",
         )
 
 
