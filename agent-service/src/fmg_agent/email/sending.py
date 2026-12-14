@@ -458,6 +458,12 @@ class SendStore:
                     "outreach_task_paused",
                     "This batch is not sending. No attempt was created.",
                 )
+            if preview["message"].get("image_task_id"):
+                from .formatting import resolve_images
+
+                preview["message"] = resolve_images(
+                    session, session.get(EmailPreview, preview_id), task
+                )
             if preview["message"].get("format") not in {
                 "plain_text",
                 "rich_text",

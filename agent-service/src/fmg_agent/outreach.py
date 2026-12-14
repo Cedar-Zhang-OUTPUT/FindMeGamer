@@ -121,6 +121,7 @@ class TaskInput(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     template_id: str | None = Field(default=None, max_length=100)
     template_version: str | None = Field(default=None, max_length=40)
+    inline_images: dict[str, str] = Field(default_factory=dict, max_length=5)
     custom_template: CustomTemplateInput | None = None
     body_format: Literal["plain_text", "markdown"] = "plain_text"
     recipients: list[RecipientInput] = Field(min_length=1, max_length=1000)
@@ -142,6 +143,8 @@ class TaskInput(BaseModel):
                     raise ValueError(
                         "Custom template variable values must be at most 3000 characters."
                     )
+        elif self.inline_images:
+            raise ValueError("Inline images require a custom template.")
         elif not self.template_id or not self.template_version:
             raise ValueError("Select a versioned template or provide custom_template.")
         return self
@@ -166,8 +169,12 @@ def digest(value):
     return sha256(value.encode()).hexdigest()
 
 
-def owned(session, task_id, token_id, *, lock=False):
-    query = select(OutreachTask).where(OutreachTask.id == task_id, OutreachTask.token_id == token_id)
+def owned(session, task_id, token_id, *, lock=False, summary=False):
+    query = select(OutreachTask).where(
+        OutreachTask.id == task_id, OutreachTask.token_id == token_id
+    )
+    if summary:
+        query = query.options(defer(OutreachTask.template, raiseload=True))
     if lock:
         query = query.with_for_update()
     task = session.scalar(query)
@@ -179,7 +186,7 @@ def owned(session, task_id, token_id, *, lock=False):
 def view(sessions, task_id, token_id, *, summary=False):
     SendStore(sessions).recover_interrupted()
     with sessions() as session:
-        task = owned(session, task_id, token_id)
+        task = owned(session, task_id, token_id, summary=summary)
         query = (
             select(
                 OutreachRecipient,
@@ -409,7 +416,15 @@ def view(sessions, task_id, token_id, *, summary=False):
                     .limit(1)
                 )
             ),
-            "template_version": task.template.get("version"),
+            "template_version": (
+                session.scalar(
+                    select(OutreachTask.template["version"].as_string()).where(
+                        OutreachTask.id == task_id
+                    )
+                )
+                if summary
+                else task.template.get("version")
+            ),
             "name": task.name,
             "revision": task.revision,
             "state": state,
@@ -417,7 +432,14 @@ def view(sessions, task_id, token_id, *, summary=False):
             "sender_safety": sender_status(session, sender) if sender else None,
             **history_summary(session, token_id, task_id),
             **(
-                {} if summary else {"template": task.template, "recipients": recipients}
+                {}
+                if summary
+                else {
+                    "template": {
+                        k: v for k, v in task.template.items() if k != "_image_data"
+                    },
+                    "recipients": recipients,
+                }
             ),
         }
 
@@ -432,6 +454,8 @@ def create_task(
     sessions = request.app.state.sessions
     registry = request.app.state.mailboxes.current()
     payload = body.model_dump()
+    if not body.inline_images:
+        payload.pop("inline_images")
     if body.custom_template is None:
         payload.pop("custom_template")
     if body.body_format == "plain_text":
@@ -490,6 +514,9 @@ def create_task(
             if body.custom_template
             else get_template(body.template_id, body.template_version)
         )
+        from .email.formatting import embed_images, prepare_images, public_message
+
+        prepared = prepare_images(body.inline_images)
         task = OutreachTask(
             id=str(uuid4()),
             token_id=principal.id,
@@ -500,7 +527,11 @@ def create_task(
             name=body.name,
             state="awaiting_approval",
             run_id=request.state.run_id,
-            template=definition,
+            template=(
+                {**definition, "_image_data": body.inline_images}
+                if prepared
+                else definition
+            ),
         )
         session.add(task)
         try:
@@ -541,6 +572,18 @@ def create_task(
                     ) from None
                 rendered["custom_message"] = True
             message = format_body(rendered, body.body_format)
+            if body.custom_template is not None:
+                message = embed_images(
+                    message,
+                    {
+                        "text": body.custom_template.text,
+                        "inline_images": body.inline_images,
+                    },
+                    prepared=prepared,
+                )
+                if prepared:
+                    message = public_message(message)
+                    message["image_task_id"] = task.id
             message.update(
                 {
                     "to": entry.to,
@@ -582,13 +625,15 @@ def create_task(
 @router.get("/v1/outreach/tasks")
 def list_tasks(request: Request, principal: Principal = Depends(owner)):
     with request.app.state.sessions() as session:
-        tasks = session.scalars(
-            select(OutreachTask).where(OutreachTask.token_id == principal.id)
+        tasks = session.execute(
+            select(OutreachTask, OutreachTask.template["version"].as_string())
+            .options(defer(OutreachTask.template, raiseload=True))
+            .where(OutreachTask.token_id == principal.id)
         ).all()
         from .email.safety import status as sender_status
 
         entries = []
-        for task in tasks:
+        for task, version in tasks:
             # Extract only approval metadata, never frozen image/body JSON.
             metadata = session.execute(
                 select(
@@ -610,7 +655,7 @@ def list_tasks(request: Request, principal: Principal = Depends(owner)):
                     "mailbox_id": task.mailbox_id,
                     "sender": sender,
                     "display_name": display_name,
-                    "template_version": task.template.get("version"),
+                    "template_version": version,
                     "sender_safety": sender_status(session, sender) if sender else None,
                 }
             )
@@ -663,7 +708,13 @@ def control_task(request, task_id, principal, target):
         # reserved transport may finish, but no new reservation can pass.
         task = owned(session, task_id, principal.id, lock=True)
         previous = task.state
-        terminal = {"stopped", "cancelled", "terminated", "completed", "finished_with_issues"}
+        terminal = {
+            "stopped",
+            "cancelled",
+            "terminated",
+            "completed",
+            "finished_with_issues",
+        }
         if task.state not in terminal:
             task.state = target
         session.commit()
@@ -679,12 +730,22 @@ def control_task(request, task_id, principal, target):
 
 
 @router.post("/v1/outreach/tasks/{task_id}/pause")
-def pause_task(request: Request, task_id: str, body: TaskControl, principal: Principal = Depends(owner)):
+def pause_task(
+    request: Request,
+    task_id: str,
+    body: TaskControl,
+    principal: Principal = Depends(owner),
+):
     return control_task(request, task_id, principal, "paused")
 
 
 @router.post("/v1/outreach/tasks/{task_id}/stop")
-def stop_task(request: Request, task_id: str, body: TaskControl, principal: Principal = Depends(owner)):
+def stop_task(
+    request: Request,
+    task_id: str,
+    body: TaskControl,
+    principal: Principal = Depends(owner),
+):
     return control_task(request, task_id, principal, "stopped")
 
 
@@ -707,7 +768,11 @@ def start_task(
                 409, "revision_mismatch", "Review and confirm this exact task revision."
             )
         if task.state not in {"awaiting_approval", "blocked", "paused", "sending"}:
-            raise ApiError(409, "task_not_resumable", "This task cannot be restarted. Its history is preserved.")
+            raise ApiError(
+                409,
+                "task_not_resumable",
+                "This task cannot be restarted. Its history is preserved.",
+            )
         if task.state in {"awaiting_approval", "blocked", "paused"}:
             from .email.safety import check
             from .email.identity import preview_mailbox

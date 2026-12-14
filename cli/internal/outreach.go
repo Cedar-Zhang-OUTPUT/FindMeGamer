@@ -43,6 +43,7 @@ func runOutreach(ctx context.Context, args []string, out, diagnostics io.Writer)
 		flags.SetOutput(io.Discard)
 		input := flags.String("input", "", "batch JSON file")
 		idempotency := flags.String("idempotency-key", "", "stable task creation key")
+		attach := inlineFlags(flags)
 		selection := draftSelectionFlags(flags)
 		if flags.Parse(args[2:]) != nil || flags.NArg() != 0 || *input == "" || strings.TrimSpace(*idempotency) == "" {
 			return writeError(diagnostics, errors.New("create requires --input FILE --idempotency-key KEY"))
@@ -60,6 +61,17 @@ func runOutreach(ctx context.Context, args []string, out, diagnostics io.Writer)
 		_, custom := object["custom_template"]
 		if err := selection.mergeMode(flags, object, custom); err != nil {
 			return writeError(diagnostics, err)
+		}
+		if _, supplied := object["inline_images"]; supplied {
+			return writeError(diagnostics, errors.New("use --inline-image NAME=FILE"))
+		}
+		template, _ := object["custom_template"].(map[string]any)
+		files := map[string]any{"text": template["text"]}
+		if err := attach(files); err != nil {
+			return writeError(diagnostics, err)
+		}
+		if images, ok := files["inline_images"]; ok {
+			object["inline_images"] = images
 		}
 		body, key, method = object, *idempotency, http.MethodPost
 	case "pause", "stop":

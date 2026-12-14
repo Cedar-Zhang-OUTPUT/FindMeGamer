@@ -207,3 +207,60 @@ def test_registered_task_keeps_pre_custom_fingerprint(sending):
     ).hexdigest()
     with app.state.sessions() as session:
         assert session.get(OutreachTask, task_id).fingerprint == original_fingerprint
+
+
+def test_shared_inline_image_batch(sending):
+    import json
+    from fmg_agent.email.mime import build_message
+    from fmg_agent.email.formatting import resolve_images
+
+    app, client, owner, _, _ = sending
+    body = payload()
+    body["custom_template"]["text"] += "\n[[image:demo]]"
+    assert create(client, owner, body).status_code == 422
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    body["inline_images"] = {"demo": png}
+    response = create(client, owner, body)
+    assert response.status_code == 201, response.text
+    assert png not in response.text
+    task = response.json()["data"]
+    assert task["state"] == "awaiting_approval"
+    assert create(client, owner, body).json()["data"]["id"] == task["id"]
+    assert (
+        create(client, owner, {**body, "inline_images": {"demo": "bad"}}).status_code
+        == 409
+    )
+    with app.state.sessions() as session:
+        assert (
+            session.get(OutreachTask, task["id"]).template["_image_data"]
+            == body["inline_images"]
+        )
+        for recipient in task["recipients"]:
+            preview = session.get(EmailPreview, recipient["preview_id"])
+            assert png not in json.dumps(preview.message)
+            assert resolve_images(session, preview)["inline_images"][0]["data"] == png
+            assert "cid:demo." in recipient["message"]["html"]
+    path = "/v1/outreach/tasks/" + task["id"]
+    assert (
+        client.post(
+            path + "/start",
+            headers=headers(owner),
+            json={"confirm": True, "revision": task["revision"]},
+        ).status_code
+        == 200
+    )
+    sent = []
+
+    def transport(config, message, sid):
+        mail = build_message(message, sid)
+        part = next(p for p in mail.walk() if p.get_content_type() == "image/png")
+        html = mail.get_body(("html",)).get_content()
+        assert "cid:" + part["Content-ID"][1:-1] in html
+        assert "<strong>" + message["to"].split("@")[0] + "</strong>" in html
+        sent.append(message["to"])
+        return {"state": "sent", "code": None}
+
+    ids = pending(app.state.sessions, mailbox_id="ontologyplay")
+    for rid in ids + ids:
+        process_recipient(app.state.sessions, rid, app.state.settings, transport)
+    assert sorted(sent) == ["alice@example.com", "bob@example.com"]

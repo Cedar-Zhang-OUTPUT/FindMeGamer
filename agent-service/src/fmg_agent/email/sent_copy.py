@@ -100,9 +100,11 @@ def archive_sent_copy(sessions, send_id, config, *, raw=None):
             return previous
         if raw is None:
             # Explicit admin repair uses the frozen preview, not today's template.
+            from .formatting import resolve_images
+
             mail = build_message(
                 dict(
-                    preview.message,
+                    resolve_images(session, preview),
                     _smtp_date=format_datetime(
                         row.created_at.replace(tzinfo=timezone.utc)
                     ),

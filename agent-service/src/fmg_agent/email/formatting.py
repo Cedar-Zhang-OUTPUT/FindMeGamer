@@ -59,9 +59,7 @@ def format_body(message, body_format="plain_text"):
     }
 
 
-def embed_images(message, payload):
-    from base64 import b64decode
-    from hashlib import sha256
+def embed_images(message, payload, *, prepared=None):
     from ..errors import ApiError
 
     images = payload.get("inline_images") or {}
@@ -86,6 +84,37 @@ def embed_images(message, payload):
         raise ApiError(
             422, "image_mismatch", "Match each [[image:name]] to an inline image."
         )
+    parts = prepare_images(images) if prepared is None else prepared
+
+    def render(match):
+        name = match[1]
+        cid = parts[name]["cid"]
+        return f'<img src="cid:{cid}" alt="{name}" style="max-width:100%;height:auto">'
+
+    return {
+        **message,
+        "format": "rich_text",
+        "inline_images": list(parts.values()),
+        "text": marker.sub(lambda m: f"[Image: {m[1]}]", text),
+        "html": marker.sub(render, html),
+    }
+
+
+def public_message(message):
+    if message.get("inline_images"):
+        images = [
+            {k: v for k, v in image.items() if k != "data"}
+            for image in message["inline_images"]
+        ]
+        return {**message, "inline_images": images}
+    return message
+
+
+def prepare_images(images):
+    from base64 import b64decode
+    from hashlib import sha256
+    from ..errors import ApiError
+
     remaining = 3 * 1024 * 1024
     parts = {}
     for name, data in images.items():
@@ -118,25 +147,23 @@ def embed_images(message, payload):
             data=data,
         )
 
-    def render(match):
-        name = match[1]
-        cid = parts[name]["cid"]
-        return f'<img src="cid:{cid}" alt="{name}" style="max-width:100%;height:auto">'
-
-    return {
-        **message,
-        "format": "rich_text",
-        "inline_images": list(parts.values()),
-        "text": marker.sub(lambda m: f"[Image: {m[1]}]", text),
-        "html": marker.sub(render, html),
-    }
+    return parts
 
 
-def public_message(message):
-    if message.get("inline_images"):
-        images = [
-            {k: v for k, v in image.items() if k != "data"}
-            for image in message["inline_images"]
-        ]
-        return {**message, "inline_images": images}
-    return message
+def resolve_images(session, preview, task=None):
+    """Hydrate shared bytes for transport or Sent repair, including retry previews."""
+    from ..outreach import OutreachTask
+    from ..errors import ApiError
+
+    message = preview.message
+    task_id = message.get("image_task_id")
+    if not task_id:
+        return message
+    if task is None:
+        task = session.get(OutreachTask, task_id)
+    if task and task.id == task_id and task.token_id == preview.token_id:
+        parts = prepare_images(task.template.get("_image_data", {}))
+        restored = {**message, "inline_images": list(parts.values())}
+        if public_message(restored) == message and parts:
+            return restored
+    raise ApiError(409, "image_mismatch", "Frozen task images unavailable or changed.")

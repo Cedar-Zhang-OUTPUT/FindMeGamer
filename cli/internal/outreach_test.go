@@ -2,6 +2,7 @@ package fmg
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -125,5 +126,29 @@ func TestOutreachPauseStopRequireConfirmation(t *testing.T) {
 				t.Fatal(code, diag.String())
 			}
 		})
+	}
+}
+
+func TestBatchInlineImage(t *testing.T) {
+	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	calls := 0
+	setup(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var b map[string]any
+		json.NewDecoder(r.Body).Decode(&b)
+		if b["inline_images"].(map[string]any)["demo"] != png || b["custom_template"].(map[string]any)["text"] != "Hi [[image:demo]]" {
+			t.Error("wrong image payload")
+		}
+		w.Write([]byte(`{"data":{"id":"image-task"},"meta":{}}`))
+	})
+	dir := t.TempDir()
+	raw, _ := base64.StdEncoding.DecodeString(png)
+	os.WriteFile(filepath.Join(dir, "demo.png"), raw, 0600)
+	input := filepath.Join(dir, "task.json")
+	os.WriteFile(input, []byte(`{"custom_template":{"subject":"Hello","text":"Hi [[image:demo]]"}}`), 0600)
+	var out, diag bytes.Buffer
+	args := []string{"outreach", "task", "create", "--input", input, "--mailbox", "liminal", "--idempotency-key", "demo", "--inline-image", "demo=" + filepath.Join(dir, "demo.png")}
+	if Run(args, strings.NewReader(""), &out, &diag) != 0 || calls != 1 {
+		t.Fatal(diag.String())
 	}
 }

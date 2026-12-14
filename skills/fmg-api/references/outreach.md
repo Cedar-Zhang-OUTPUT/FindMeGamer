@@ -140,3 +140,14 @@ On a connection failure, read the same task summary with 2/5/10-second retries (
 Resume a paused task only after a new explicit user request: review its current summary/frozen revision and use `start TASK_ID --revision REVISION --confirm`. Existing validation, mailbox/provider holds, maintenance and daily limits still apply. Sent/failed/unknown receipts are not automatically retried. Never auto-resume after deployment or clearing maintenance. A stopped task returns `task_not_resumable`; do not clone it to bypass the decision. Task list includes stored state; summary gives effective completion/counts.
 
 These are task-level controls, not a global emergency stop. For a request to stop all sending, enumerate and pause the user's unfinished tasks, and report any other owners' tasks or standalone sends that require an administrator. Never claim global pause from one task response.
+
+
+### Shared inline images in custom batches (0.8.20)
+
+Place `[[image:pr]]` in `custom_template.text` where the shared image belongs. Use the usual recipient variables and optional top-level `body_format: "markdown"`. Keep markers in the template itself, never in recipient data. For example:
+
+```sh
+fmg outreach task create --input batch.json --mailbox liminal --inline-image pr=./pr.jpg --idempotency-key UNIQUE_BATCH_KEY
+```
+
+Repeat the flag for up to five user-selected PNG/JPEG images (3 MiB combined, 24 MP per file). Do not put file paths or Base64 in the input JSON. The task freezes one shared image set. Check recipient previews, image SHA-256 values, CID positions, sender and revision before explicit approval. Changing image bytes requires a new reviewed task and key. Creation alone does not send. Fixed templates cannot be overridden.

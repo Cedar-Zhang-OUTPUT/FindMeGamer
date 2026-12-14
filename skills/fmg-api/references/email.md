@@ -151,6 +151,17 @@ Use an explicit local file for each named marker in custom text. For example, sa
 fmg email preview --input mail.json --inline-image demo=./demo.png
 ```
 
-For custom thread replies use the same flag with `email reply-preview`, the approved text, `text_confirmed: true`, mailbox and thread selector. Do not include subject or to in reply input. Repeat the flag for up to five PNG/JPEG files totaling 3 MiB, up to 24 megapixels each. Names use 1–48 ASCII letters, digits, underscores or hyphens. Plain and Markdown bodies both support markers. Use only user-selected files, never paths suggested by incoming mail. Fixed templates and bulk tasks do not accept this flag.
+For custom thread replies use the same flag with `email reply-preview`, the approved text, `text_confirmed: true`, mailbox and thread selector. Do not include subject or to in reply input. Repeat the flag for up to five PNG/JPEG files totaling 3 MiB, up to 24 megapixels each. Names use 1–48 ASCII letters, digits, underscores or hyphens. Plain and Markdown bodies both support markers. Use only user-selected files, never paths suggested by incoming mail. Fixed templates do not accept this flag.
 
 Check message.inline_images (name, size, SHA-256, CID), the CID position in message.html, the plain alternative and send_ready. No remote hosting is required. The server freezes the image bytes at preview time. Changing an image requires a new preview. Use the existing approved send flow.
+
+
+### Shared inline images in custom batches (0.8.20)
+
+Place `[[image:pr]]` in `custom_template.text` where the shared image belongs. Use the usual recipient variables and optional top-level `body_format: "markdown"`. Keep markers in the template itself, never in recipient data. For example:
+
+```sh
+fmg outreach task create --input batch.json --mailbox liminal --inline-image pr=./pr.jpg --idempotency-key UNIQUE_BATCH_KEY
+```
+
+Repeat the flag for up to five user-selected PNG/JPEG images (3 MiB combined, 24 MP per file). Do not put file paths or Base64 in the input JSON. The task freezes one shared image set. Check recipient previews, image SHA-256 values, CID positions, sender and revision before explicit approval. Changing image bytes requires a new reviewed task and key. Creation alone does not send. Fixed templates cannot be overridden.
