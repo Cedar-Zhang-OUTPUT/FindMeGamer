@@ -115,7 +115,7 @@ class SendStore:
 
         registry = registry or MailboxRegistry.load(config)
         profile = registry.select(payload.get("mailbox_id"), allow_legacy=True)
-        from .formatting import format_body
+        from .formatting import format_body, embed_images
 
         if payload.get("template_id") is None:
             definition = {"id": "custom-message", "version": "1"}
@@ -132,6 +132,7 @@ class SendStore:
             )
             rendered = render_template(definition, payload["variables"])
         message = format_body(rendered, payload.get("body_format", "plain_text"))
+        message = embed_images(message, payload)
         message.update(
             to=email_address(payload["to"]),
             **{"from": profile.smtp_from or None, "from_name": profile.display_name},

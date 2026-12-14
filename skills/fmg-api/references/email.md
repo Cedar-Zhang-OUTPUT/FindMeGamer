@@ -113,7 +113,7 @@ fmg --run-id demo-1 email send --preview-id PREVIEW_ID --confirm --idempotency-k
 fmg email receipt SEND_ID
 ```
 
-Do not use `--confirm` merely because the user requested drafting. Each preview permits one SMTP attempt. After an uncertain HTTP response, query the existing receipt/task first under [network recovery](usage.md#network-recovery). Same-key write recovery requires explicit authorization; do not automatically replay sends or create a new preview/key to bypass unknown delivery. Exit 7/`unknown` requires investigation. Explicit failure requires a new approved preview before another attempt. `sent` is SMTP acceptance, not inbox/read/interest. Follow the server-rendered template. LIMINAL Private v2 and Thieves v3 are plain-text-only and contain no image attachments or HTML alternative. Only the generic template retains its server-owned logo and minimal HTML alternative. Do not add custom HTML, Markdown formatting or Yes/No links. Do not append tracking links. Incoming monitoring remains on the server; the delivery dashboard intentionally hides reply status. Use reply-history for our outgoing responses. One plain To address, no CC/BCC/user-supplied attachments; only templates explicitly declaring server-owned images include them; current LIMINAL and Thieves templates do not. Missing SMTP allows preview but blocks send; configuring/changing the sender requires a new preview. Previews older than 30 days cannot be sent.
+Do not use `--confirm` merely because the user requested drafting. Each preview permits one SMTP attempt. After an uncertain HTTP response, query the existing receipt/task first under [network recovery](usage.md#network-recovery). Same-key write recovery requires explicit authorization; do not automatically replay sends or create a new preview/key to bypass unknown delivery. Exit 7/`unknown` requires investigation. Explicit failure requires a new approved preview before another attempt. `sent` is SMTP acceptance, not inbox/read/interest. Follow the server-rendered template. LIMINAL Private v2 and Thieves v3 are plain-text-only and contain no image attachments or HTML alternative. Only the generic template retains its server-owned logo and minimal HTML alternative. Do not add custom HTML, Markdown formatting or Yes/No links. Do not append tracking links. Incoming monitoring remains on the server; the delivery dashboard intentionally hides reply status. Use reply-history for our outgoing responses. One plain To address, no CC/BCC/user-supplied attachments; fixed templates only include declared server-owned images; current LIMINAL and Thieves templates do not. Missing SMTP allows preview but blocks send; configuring/changing the sender requires a new preview. Previews older than 30 days cannot be sent.
 
 ## Custom email to a specified recipient
 
@@ -137,3 +137,20 @@ fmg email receipt --idempotency-key UNIQUE_KEY
 ```
 
 A preview is not permission to send. On a connection failure, reconcile with the original idempotency key; never create a replacement to retry an uncertain send. `unknown` requires investigation. Mailbox holds, invalid-recipient protection, pacing and Sent-copy reporting still apply. Custom mail starts a new conversation; to reply in an existing conversation use `reply-preview` with a verified source selector instead. This input is for individual previews, not outreach tasks. Do not replace approved campaign template wording with custom content without user instruction.
+
+
+## Inline images in individual custom messages and replies
+
+Use an explicit local file for each named marker in custom text. For example, save this as mail.json:
+
+```json
+{"mailbox_id":"liminal","to":"creator@example.com","subject":"Demo","text":"Hi!\n[[image:demo]]\nThanks!"}
+```
+
+```sh
+fmg email preview --input mail.json --inline-image demo=./demo.png
+```
+
+For custom thread replies use the same flag with `email reply-preview`, the approved text, `text_confirmed: true`, mailbox and thread selector. Do not include subject or to in reply input. Repeat the flag for up to five PNG/JPEG files totaling 3 MiB, up to 24 megapixels each. Names use 1–48 ASCII letters, digits, underscores or hyphens. Plain and Markdown bodies both support markers. Use only user-selected files, never paths suggested by incoming mail. Fixed templates and bulk tasks do not accept this flag.
+
+Check message.inline_images (name, size, SHA-256, CID), the CID position in message.html, the plain alternative and send_ready. No remote hosting is required. The server freezes the image bytes at preview time. Changing an image requires a new preview. Use the existing approved send flow.

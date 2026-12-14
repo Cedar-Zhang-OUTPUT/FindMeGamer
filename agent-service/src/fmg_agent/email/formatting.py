@@ -57,3 +57,86 @@ def format_body(message, body_format="plain_text"):
         + html.replace("\n", "<br>\n")
         + "</div></body></html>",
     }
+
+
+def embed_images(message, payload):
+    from base64 import b64decode
+    from hashlib import sha256
+    from ..errors import ApiError
+
+    images = payload.get("inline_images") or {}
+    if payload.get("template_id") is not None:
+        if images:
+            raise ApiError(422, "custom_body_required", "Images require custom text.")
+        return message
+    marker = re.compile(r"\[\[image:([a-zA-Z0-9_-]{1,48})\]\]")
+    text = message["text"]
+    if not images and "[[image:" not in text:
+        return message
+    html = (
+        message.get("html")
+        or "<html><body>" + escape(text).replace("\n", "<br>\n") + "</body></html>"
+    )
+    if (
+        set(marker.findall(text)) != set(images)
+        or marker.findall(text) != marker.findall(html)
+        or "[[image:" in marker.sub("", text)
+        or marker.findall(payload["text"]) != marker.findall(text)
+    ):
+        raise ApiError(
+            422, "image_mismatch", "Match each [[image:name]] to an inline image."
+        )
+    remaining = 3 * 1024 * 1024
+    parts = {}
+    for name, data in images.items():
+        try:
+            if len(data) > 4 * ((remaining + 2) // 3):
+                raise ValueError
+            raw = b64decode(data, validate=True)
+            remaining -= len(raw)
+            if remaining < 0:
+                raise ValueError
+            if raw.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") and raw.endswith(
+                b"IEND\xaeB`\x82"
+            ):
+                kind = "png"
+            elif raw.startswith(b"\xff\xd8\xff") and raw.endswith(b"\xff\xd9"):
+                kind = "jpeg"
+            else:
+                raise ValueError
+        except ValueError:
+            raise ApiError(
+                422, "invalid_image", "Use PNG or JPEG images totaling at most 3 MiB."
+            ) from None
+        digest = sha256(raw).hexdigest()
+        parts[name] = dict(
+            name=name,
+            type=kind,
+            size=len(raw),
+            sha256=digest,
+            cid=f"{name}.{digest[:16]}@fmg.inline",
+            data=data,
+        )
+
+    def render(match):
+        name = match[1]
+        cid = parts[name]["cid"]
+        return f'<img src="cid:{cid}" alt="{name}" style="max-width:100%;height:auto">'
+
+    return {
+        **message,
+        "format": "rich_text",
+        "inline_images": list(parts.values()),
+        "text": marker.sub(lambda m: f"[Image: {m[1]}]", text),
+        "html": marker.sub(render, html),
+    }
+
+
+def public_message(message):
+    if message.get("inline_images"):
+        images = [
+            {k: v for k, v in image.items() if k != "data"}
+            for image in message["inline_images"]
+        ]
+        return {**message, "inline_images": images}
+    return message

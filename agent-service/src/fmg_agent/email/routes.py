@@ -77,6 +77,12 @@ def mailboxes(request: Request, principal: Principal = Depends(authenticate)):
     }
 
 
+def preview_result(request, preview):
+    from .formatting import public_message
+
+    return result(request, {**preview, "message": public_message(preview["message"])})
+
+
 class PreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mailbox_id: str | None = Field(default=None, max_length=40)
@@ -85,6 +91,7 @@ class PreviewRequest(BaseModel):
     variables: dict[str, str] = Field(default_factory=dict)
     subject: str | None = Field(default=None, min_length=1, max_length=998)
     text: str | None = Field(default=None, min_length=1, max_length=50000)
+    inline_images: dict[str, str] = Field(default_factory=dict, max_length=5)
     body_format: Literal["plain_text", "markdown"] = "plain_text"
     to: str = Field(max_length=254)
 
@@ -137,6 +144,7 @@ class ReplyPreviewRequest(BaseModel):
     template_version: str | None = Field(default=None, max_length=40)
     variables: dict[str, str] = Field(default_factory=dict)
     text: str | None = Field(default=None, min_length=1, max_length=50000)
+    inline_images: dict[str, str] = Field(default_factory=dict, max_length=5)
     body_format: Literal["plain_text", "markdown"] = "plain_text"
     text_confirmed: Literal[True] | None = None
     recipient_mode: Literal["sender", "reply_to"] = "sender"
@@ -206,7 +214,7 @@ def create_reply_preview(
             "Mailbox replies require email:read and email:send.",
         )
 
-    return result(
+    return preview_result(
         request,
         prepare(
             request.app.state.sessions,
@@ -289,7 +297,7 @@ def create_preview(
     body: PreviewRequest,
     principal: Principal = Depends(require_scope("email:send")),
 ):
-    return result(
+    return preview_result(
         request,
         SendStore(request.app.state.sessions).preview(
             principal.id,
@@ -306,7 +314,7 @@ def read_preview(
     preview_id: str,
     principal: Principal = Depends(require_scope("email:send")),
 ):
-    return result(
+    return preview_result(
         request,
         SendStore(request.app.state.sessions).get_preview(
             preview_id,

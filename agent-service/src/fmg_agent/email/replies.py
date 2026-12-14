@@ -159,9 +159,10 @@ def create_reply_preview(
             raise ApiError(422, "reply_template_required", "Select a reply template.")
         message = render_template(definition, payload.get("variables", {}))
         version = definition["version"]
-    from .formatting import format_body
+    from .formatting import format_body, embed_images
 
     message = format_body(message, payload.get("body_format", "plain_text"))
+    message = embed_images(message, payload)
     if not valid_message_id(stored.get("message_id")):
         raise ApiError(
             409,
@@ -271,12 +272,14 @@ def reply_history(
             query.order_by(EmailSend.created_at, EmailSend.id).limit(limit + 1)
         ).all()
         items = []
+        from .formatting import public_message
+
         for preview, send in rows[:limit]:
             items.append(
                 {
                     "preview_id": preview.id,
                     "mailbox_id": preview.mailbox_id,
-                    "message": preview.message,
+                    "message": public_message(preview.message),
                     "receipt": receipt(send, preview),
                 }
             )

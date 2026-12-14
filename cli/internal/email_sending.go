@@ -78,6 +78,7 @@ func runEmailSending(ctx context.Context, client *Client, args []string, out, di
 	case "preview":
 		input := flags.String("input", "", "JSON file containing recipient and template variables or custom subject/text")
 		id := flags.String("id", "", "read an existing immutable preview")
+		attach := inlineFlags(flags)
 		selection := draftSelectionFlags(flags)
 		if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || (*input == "") == (*id == "") {
 			return writeError(diagnostics, errors.New("preview requires exactly one of --input FILE or --id ID"))
@@ -112,6 +113,9 @@ func runEmailSending(ctx context.Context, client *Client, args []string, out, di
 				}
 			}
 			if err := selection.mergeMode(flags, body, custom); err != nil {
+				return writeError(diagnostics, err)
+			}
+			if err := attach(body); err != nil {
 				return writeError(diagnostics, err)
 			}
 			method, path = http.MethodPost, "/v1/email/previews"

@@ -48,6 +48,7 @@ func runEmailReply(ctx context.Context, client *Client, args []string, out, diag
 		inboxID := flags.String("inbox-id", "", "Inbox message ID")
 		sentID := flags.String("sent-id", "", "Sent message ID")
 		messageID := flags.String("message-id", "", "RFC Message-ID including angle brackets")
+		attach := inlineFlags(flags)
 		selection := draftSelectionFlags(flags)
 		recipient := flags.String("recipient-mode", "", "sender (default) or explicitly selected reply_to")
 		if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || *input == "" {
@@ -114,6 +115,9 @@ func runEmailReply(ctx context.Context, client *Client, args []string, out, diag
 			return writeError(diagnostics, err)
 		}
 		if err := merge("recipient_mode", *recipient, false); err != nil {
+			return writeError(diagnostics, err)
+		}
+		if err := attach(body); err != nil {
 			return writeError(diagnostics, err)
 		}
 		method, path = http.MethodPost, "/v1/email/reply-previews"

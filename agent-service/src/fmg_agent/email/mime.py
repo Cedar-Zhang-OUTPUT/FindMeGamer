@@ -42,6 +42,15 @@ def build_message(message, message_id):
         message.get("format") == "plain_text" and message.get("html")
     ):
         mail.add_alternative(message["html"], subtype="html")
+        for image in message.get("inline_images", []):
+            mail.get_payload()[-1].add_related(
+                b64decode(image["data"], validate=True),
+                maintype="image",
+                subtype=image["type"],
+                cid="<" + image["cid"] + ">",
+                disposition="inline",
+                filename=image["name"] + "." + image["type"],
+            )
     if message.get("format") == "signature_image":
         mail.add_alternative(message["html"], subtype="html")
         if message.get("footer_jpeg_base64"):
