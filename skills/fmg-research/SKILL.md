@@ -19,6 +19,9 @@ description: Use when finding or evaluating gaming creators for a Steam game, co
 
 # FMG creator research
 
+**Storage (0.8.21):** Set `FMG_STORAGE_ROOT` to the game workspace or its parent before the normal task-start `fmg update check`. It automatically removes expired disposable files from completed runs. Save only disposable scratch in `runs/<run-id>/tmp/` (3 days) and redundant raw responses in `runs/<run-id>/raw/` (7 days). Same layout for `outreach/<batch-id>/`. Keep durable evidence, final results, approvals, IDs, idempotency keys and receipts outside those directories. Only set `progress.json` phase to `completed` after reconciliation. Never mark paused, pending or unknown deliveries complete. Poll with `outreach task get TASK_ID --summary`, overwrite a single latest snapshot, and use `--full` only for review or deliberate reconciliation. Never save a new full JSON on every poll.
+
+
 **Mailbox review (0.8.9):** use fmg-api's Inbox/Sent read commands for authorized mail review and CRM maintenance. Inbox includes messages outside existing FMG tasks. Read the installed `fmg-api/references/email.md` before pagination or reading bodies; distinguish raw folder message IDs from server reply IDs, and exclude automatic mail/bounces from human reply counts. Mailbox review does not require email enrichment or a new sending task.
 
 **Creator Profile metrics (0.8.8):** collect the verified source/active platforms, platform-specific follower count, and the **sum of cumulative views across the latest up to 10 content items** during creator research. Five available items means summing those five; never substitute an average, median or popular-content sample. Reuse saved evidence before additional reads. No metric update timestamp is required. Read [the collection and short-sample rules](references/completion.md#creator-profile-metrics), then use the fmg-api CRM guide when authorized to fill the three Feishu fields.

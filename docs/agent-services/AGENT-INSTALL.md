@@ -35,7 +35,7 @@ Default paths:
 
 If the host has a documented different user Skill directory, use the installer's `--skill-dir ABSOLUTE_DIRECTORY`. Do not modify `CODEX_HOME`, replace unrelated Skills or overwrite global Codex configuration to make these paths work.
 
-If a matching CLI and both Skills already exist, verify them and skip unnecessary reinstalling. Preserve customized existing Skills and credentials. The installer keeps replaced Skills in `.previous`, `.previous-1`, etc. directories without deleting old backups. Review customized Skills before replacing. Keep retained backups outside active Skill discovery directories after an approved update.
+If a matching CLI and both Skills already exist, verify them and skip unnecessary reinstalling. Preserve customized existing Skills and credentials. The installer keeps replaced Skills in `.previous`, `.previous-1`, etc. directories and rotates verified, unmodified managed copies after a successful upgrade, keeping two per Skill. Review customized Skills before replacing. Keep retained backups outside active Skill discovery directories after an approved update.
 
 ## Updating an existing installation
 
@@ -47,7 +47,7 @@ fmg version
 fmg auth check
 ```
 
-Use `--skill-dir ABSOLUTE_DIRECTORY` when the installed Skills live elsewhere. The latest selector considers only published numeric `fmg-vX.Y.Z` CLI releases (including this internal prerelease), not macOS DMGs or draft releases. It checks SHA256 and uses the verified matching installer. Python 3.10+ is needed for the combined update. Credentials and `FMG_CONFIG` are not rewritten. The CLI and Skills are separate replacements, not a transactional OS package: on interruption inspect version and both Skills, then retry the same explicit tag. Existing backups remain available.
+Use `--skill-dir ABSOLUTE_DIRECTORY` when the installed Skills live elsewhere. The latest selector considers only published numeric `fmg-vX.Y.Z` CLI releases (including this internal prerelease), not macOS DMGs or draft releases. It checks SHA256 and uses the verified matching installer. Python 3.10+ is needed for the combined update. Credentials and `FMG_CONFIG` are not rewritten. The CLI and Skills are separate replacements, not a transactional OS package: on interruption inspect version and both Skills, then retry the same explicit tag. Unmarked legacy backups and locally modified copies are preserved.
 
 **Upgrading 0.1.0:** it does not understand `--latest --skills`. Perform section 2 below using the 0.8.9 installer with `--skills`, specifying the existing binary directory via `--bin-dir` and existing Skill directory via `--skill-dir`. Keep the existing authentication; section 3 is only needed if `auth check` fails. This bootstrap is fully non-interactive once the user requested the update. Subsequent upgrades can use the command above. The installer also accepts `--latest` instead of `--tag`.
 

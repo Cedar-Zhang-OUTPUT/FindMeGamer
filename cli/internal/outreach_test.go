@@ -53,7 +53,7 @@ func TestOutreachSummaryIsExplicitReadOnlyQuery(t *testing.T) {
 		w.Write([]byte(`{"data":{"id":"task1","state":"completed","stats":{"pending":0}},"meta":{}}`))
 	})
 	var out, diagnostics bytes.Buffer
-	if code := Run([]string{"outreach", "task", "get", "task1", "--summary"}, strings.NewReader(""), &out, &diagnostics); code != 0 {
+	if code := Run([]string{"outreach", "task", "get", "task1"}, strings.NewReader(""), &out, &diagnostics); code != 0 {
 		t.Fatal(code, diagnostics.String())
 	}
 	if calls != 1 || !strings.Contains(out.String(), `"pending":0`) {
@@ -61,7 +61,7 @@ func TestOutreachSummaryIsExplicitReadOnlyQuery(t *testing.T) {
 	}
 }
 
-func TestOutreachLegacyGetStillRequestsFullDetails(t *testing.T) {
+func TestOutreachExplicitFullDetails(t *testing.T) {
 	setup(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.RawQuery != "" {
 			t.Errorf("legacy query changed: %s", r.URL)
@@ -69,7 +69,7 @@ func TestOutreachLegacyGetStillRequestsFullDetails(t *testing.T) {
 		w.Write([]byte(`{"data":{"recipients":[{"creator_id":"one"}]},"meta":{}}`))
 	})
 	var out, diagnostics bytes.Buffer
-	if code := Run([]string{"outreach", "task", "get", "task1"}, strings.NewReader(""), &out, &diagnostics); code != 0 {
+	if code := Run([]string{"outreach", "task", "get", "task1", "--full"}, strings.NewReader(""), &out, &diagnostics); code != 0 {
 		t.Fatal(code, diagnostics.String())
 	}
 	if !strings.Contains(out.String(), `"recipients"`) {

@@ -9,6 +9,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import sys
 import tarfile
 import tempfile
 import urllib.request
@@ -85,6 +86,33 @@ def binary(data, destination):
             os.unlink(name)
 
 
+def skill_digest(folder):
+    digest = hashlib.sha256()
+    for path in sorted(folder.rglob("*")):
+        if path.is_symlink():
+            return None
+        if path.is_dir() or path == folder / ".fmg-integrity":
+            continue
+        if not path.is_file():
+            return None
+        digest.update(path.relative_to(folder).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def rotate_backups(destination, name):
+    # Never discard an unmarked legacy installation or a user-modified copy.
+    backups = []
+    for path in destination.glob(name + ".previous*"):
+        match = re.fullmatch(re.escape(name) + r"\.previous(?:-([0-9]+))?", path.name)
+        if match and path.is_dir() and not path.is_symlink() and (path / ".fmg-integrity").is_file():
+            backups.append((int(match[1] or 0), path))
+    for _, path in sorted(backups, reverse=True)[2:]:
+        marker = path / ".fmg-integrity"
+        if marker.is_file() and not marker.is_symlink() and marker.read_text() == skill_digest(path):
+            shutil.rmtree(path)
+
+
 def skills(data, destination, tag=None):
     destination.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
@@ -120,14 +148,15 @@ def skills(data, destination, tag=None):
                 marker.write_text(json.dumps({'version': tag.removeprefix('fmg-v')}))
             elif marker.exists():
                 marker.unlink()  # Unknown offline version must not inherit a stale stamp.
+            (root / name / ".fmg-integrity").write_text(skill_digest(root / name))
         for name in ("fmg-api", "fmg-research"):
             current = destination / name
             backup = destination / (name + ".previous")
             if current.exists():
-                index = 0
-                while backup.exists():
-                    index += 1
-                    backup = destination / (name + f".previous-{index}")
+                indices = [int(m[1] or 0) for path in destination.glob(name + ".previous*")
+                           if (m := re.fullmatch(re.escape(name) + r"\.previous(?:-([0-9]+))?", path.name))]
+                if indices:
+                    backup = destination / (name + f".previous-{max(indices) + 1}")
                 current.rename(backup)
             try:
                 (root / name).rename(current)
@@ -202,6 +231,12 @@ def main():
         if skilldata is not None:
             skills(skilldata, args.skill_dir, args.tag)
         binary(data, args.bin_dir)
+        if skilldata is not None:
+            for name in ("fmg-api", "fmg-research"):
+                try:
+                    rotate_backups(args.skill_dir, name)
+                except (OSError, ValueError):
+                    print("Older Skill backup retained: cannot verify or remove it.", file=sys.stderr)
         print(
             json.dumps(
                 {

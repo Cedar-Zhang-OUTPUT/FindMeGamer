@@ -30,12 +30,13 @@ func runOutreach(ctx context.Context, args []string, out, diagnostics io.Writer)
 		}
 		flags := flag.NewFlagSet("get", flag.ContinueOnError)
 		flags.SetOutput(io.Discard)
+		full := flags.Bool("full", false, "include drafts and replies")
 		summary := flags.Bool("summary", false, "lightweight progress and safety only; omit drafts and replies")
-		if flags.Parse(args[3:]) != nil || flags.NArg() != 0 {
-			return writeError(diagnostics, errors.New("get requires TASK_ID [--summary]"))
+		if flags.Parse(args[3:]) != nil || flags.NArg() != 0 || (*summary && *full) {
+			return writeError(diagnostics, errors.New("get requires TASK_ID [--summary | --full]"))
 		}
 		path += "/" + url.PathEscape(args[2])
-		if *summary {
+		if !*full {
 			path += "?summary=true"
 		}
 	case "create":

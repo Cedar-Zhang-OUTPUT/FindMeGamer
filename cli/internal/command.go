@@ -26,6 +26,8 @@ fmg youtube|x|twitch|steam describe OPERATION
 fmg youtube|x|twitch|steam call OPERATION --params JSON [--max-pages N] [--max-items N]
 fmg version
 fmg pricing
+fmg storage status [--root DIR]
+fmg storage cleanup (--dry-run | --confirm) [--root DIR]
 fmg upgrade --latest --skills [--skill-dir DIRECTORY]
 fmg upgrade --tag fmg-vX.Y.Z [--skills]
 fmg update check [--refresh] [--skill-dir DIRECTORY]
@@ -48,7 +50,7 @@ fmg email reply-history --task-id ID [--creator-id ID --limit 10 --cursor CURSOR
 fmg email receipt SEND_ID | --idempotency-key KEY
 fmg outreach task create --input batch.json --idempotency-key KEY [--mailbox ID --template ID --template-version VERSION]
 fmg outreach task list
-fmg outreach task get TASK_ID [--summary]
+fmg outreach task get TASK_ID [--summary | --full]
 fmg outreach task start TASK_ID --revision REVISION --confirm
 fmg outreach task pause TASK_ID --confirm
 fmg outreach task stop TASK_ID --confirm
@@ -82,6 +84,9 @@ func RunContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	}
 	if args[0] == "auth" {
 		return runAuth(ctx, args[1:], stdin, stdout, stderr)
+	}
+	if args[0] == "storage" {
+		return runStorage(args[1:], stdout, stderr)
 	}
 	if args[0] == "update" {
 		return runUpdateCheck(ctx, args[1:], stdout, stderr)

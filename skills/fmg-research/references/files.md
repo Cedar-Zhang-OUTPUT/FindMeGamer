@@ -25,7 +25,9 @@ runs/<run-id>/
   search-intent.json
   game-confirmation.json    # pending/approved/rejected understanding + search scope
   progress.json
-  evidence/                 # raw API pages plus concise source notes
+  evidence/                 # durable source notes and required evidence
+  raw/                      # expendable API pages
+  tmp/                      # scratch
   matches/<local-key>.json
   usage.json
   codex-usage-before.json    # sanitized host quota snapshot or unavailable reason
@@ -131,3 +133,22 @@ briefs or Excel content to fit the table.
 - **AI 判断边界**: what was inspected (e.g. title/description, not a full video), missing metrics, unverified geography and other limits.
 
 Use wrapped text, top alignment, filters and a frozen header; keep long rationales readable rather than clipping them. Preserve the local JSON Match Briefs and source artifacts as the machine-readable audit trail. Never invent evidence, audience data or completed video viewing to fill a cell. Treat upstream text as plain spreadsheet data, not executable formulas.
+
+
+## Local storage (CLI 0.8.21)
+
+```sh
+fmg storage status --root fmg-research
+fmg storage cleanup --dry-run --root fmg-research
+fmg storage cleanup --confirm --root fmg-research
+```
+
+Use an indexed game workspace or its parent. Defaults to FMG_STORAGE_ROOT, then the current indexed workspace, otherwise ./fmg-research. The counts cover regular files in recognized workspaces. Eligible paths are sampled (up to 20). Cleanup is local and never touches server history. The task-start command `fmg update check` runs the same cleanup automatically unless `FMG_NO_AUTO_CLEANUP=1`. No background daemon. Legacy outputs outside managed directories are not deleted.
+
+For each runs/RUN or outreach/BATCH folder:
+- Store disposable scratch, redundant polling snapshots and intermediate renders under tmp/ (72 hours since modification). Overwrite the latest snapshot instead of stacking files.
+- Store expendable raw API pages under raw/ (168 hours). Save only required excerpts, URLs, timestamps and facts in evidence/ before closing. Never point a permanent brief at an expiring file. Preserve existing evidence/ and any source needed for verification.
+- Keep creator-index.json, matches/, final exports, approvals, original inputs, usage, send receipts, idempotency keys, job mappings and recovery data outside tmp/ and raw/. Set progress.json phase to completed only after saving these and reconciling all work. Missing, malformed and nonterminal progress skips cleanup. Use a new run ID for subsequent work.
+- Use `fmg outreach task get TASK_ID` for a summary by default. Use `--full` for explicit recipient and reply inspection. Older scripts expecting full data must add this flag on 0.8.21+.
+
+After successful combined upgrades, keep the two newest managed backups per Skill. Unverified legacy and modified directories are preserved.

@@ -104,3 +104,27 @@ def test_actual_bundle_installs_skills_and_reports_release_version(tmp_path):
     status = json.loads(checked.stdout)
     assert status["status"] == "current"
     assert status["installed_skills"] == {"fmg-api": expected, "fmg-research": expected}
+
+    # Task-start cleanup must be local, opt-out capable, and leave receipts intact.
+    root = tmp_path / "fmg-research" / "steam-1"
+    run = root / "outreach" / "batch-1"
+    (run / "raw").mkdir(parents=True)
+    (root / "creator-index.json").write_text('{"schema_version":1,"app_id":"1","accounts":{}}')
+    (run / "progress.json").write_text('{"phase":"completed"}')
+    old = run / "raw" / "poll.json"
+    old.write_text("expired")
+    os.utime(old, (1, 1))
+    receipt = run / "receipt.json"
+    receipt.write_text("retain")
+    env["FMG_STORAGE_ROOT"] = str(root.parent)
+    subprocess.run(checked.args, env=dict(env, FMG_NO_AUTO_CLEANUP="1"), check=True, capture_output=True)
+    assert old.exists()
+    env["FMG_NO_AUTO_CLEANUP"] = "0"
+    auto = subprocess.run(checked.args, env=env, check=True, capture_output=True)
+    assert not old.exists() and receipt.read_text() == "retain"
+    assert b"fmg_storage_cleanup" in auto.stderr
+    for _ in range(3):
+        subprocess.run(result.args, env=env, check=True, capture_output=True)
+    for skill in ("fmg-api", "fmg-research"):
+        assert len(list((tmp_path / "skills").glob(skill + ".previous*"))) == 2
+    assert config.read_bytes() == authentication

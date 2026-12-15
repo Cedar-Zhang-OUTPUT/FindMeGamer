@@ -30,7 +30,7 @@ def test_latest_ignores_macos_and_drafts_and_sorts_semver():
     )
 
 
-def test_repeated_skill_upgrade_preserves_all_backups(tmp_path):
+def test_rotate_only_unmodified_managed_backups(tmp_path):
     module = installer()
     dest = tmp_path / "skills"
 
@@ -51,6 +51,19 @@ def test_repeated_skill_upgrade_preserves_all_backups(tmp_path):
     assert (dest / "fmg-api.previous-1/SKILL.md").read_bytes() == b"two"
     assert json.loads((dest / 'fmg-api/.fmg-release.json').read_text())['version'] == '0.7.0'
     assert json.loads((dest / 'fmg-research/.fmg-release.json').read_text())['version'] == '0.7.0'
+
+    (dest / "fmg-api.previous/SKILL.md").write_text("edited")
+    (dest / "fmg-research.previous-9").mkdir()
+    module.skills(bundle(b"four"), dest)
+    for name in ("fmg-api", "fmg-research"):
+        module.rotate_backups(dest, name)
+    assert (dest / "fmg-api.previous/SKILL.md").read_text() == "edited"
+    assert (dest / "fmg-api.previous-1/SKILL.md").read_bytes() == b"two"
+    assert (dest / "fmg-api.previous-2/SKILL.md").read_bytes() == b"three"
+    assert not (dest / "fmg-research.previous").exists()
+    assert (dest / "fmg-research.previous-1/SKILL.md").read_bytes() == b"two"
+    assert (dest / "fmg-research.previous-9").is_dir()
+    assert (dest / "fmg-research.previous-10/SKILL.md").read_bytes() == b"three"
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/install.py"

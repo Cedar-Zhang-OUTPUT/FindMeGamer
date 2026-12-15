@@ -284,7 +284,7 @@ For explicitly requested custom batch wording, use `custom_template: {"subject":
 
 ```sh
 fmg outreach task create --input batch.json --idempotency-key UNIQUE_TASK_KEY
-fmg outreach task get TASK_ID
+fmg outreach task get TASK_ID --full
 fmg outreach task start TASK_ID --revision REVIEWED_REVISION --confirm
 ```
 
@@ -384,3 +384,22 @@ fmg outreach task create --input batch.json --mailbox liminal --inline-image pr=
 ```
 
 Repeat the flag for up to five user-selected PNG/JPEG images (3 MiB combined, 24 MP per file). Do not put file paths or Base64 in the input JSON. The task freezes one shared image set. Check recipient previews, image SHA-256 values, CID positions, sender and revision before explicit approval. Changing image bytes requires a new reviewed task and key. Creation alone does not send. Fixed templates cannot be overridden.
+
+
+## Local storage (CLI 0.8.21)
+
+```sh
+fmg storage status --root fmg-research
+fmg storage cleanup --dry-run --root fmg-research
+fmg storage cleanup --confirm --root fmg-research
+```
+
+Use an indexed game workspace or its parent. Defaults to FMG_STORAGE_ROOT, then the current indexed workspace, otherwise ./fmg-research. The counts cover regular files in recognized workspaces. Eligible paths are sampled (up to 20). Cleanup is local and never touches server history. The task-start command `fmg update check` runs the same cleanup automatically unless `FMG_NO_AUTO_CLEANUP=1`. No background daemon. Legacy outputs outside managed directories are not deleted.
+
+For each runs/RUN or outreach/BATCH folder:
+- Store disposable scratch, redundant polling snapshots and intermediate renders under tmp/ (72 hours since modification). Overwrite the latest snapshot instead of stacking files.
+- Store expendable raw API pages under raw/ (168 hours). Save only required excerpts, URLs, timestamps and facts in evidence/ before closing. Never point a permanent brief at an expiring file. Preserve existing evidence/ and any source needed for verification.
+- Keep creator-index.json, matches/, final exports, approvals, original inputs, usage, send receipts, idempotency keys, job mappings and recovery data outside tmp/ and raw/. Set progress.json phase to completed only after saving these and reconciling all work. Missing, malformed and nonterminal progress skips cleanup. Use a new run ID for subsequent work.
+- Use `fmg outreach task get TASK_ID` for a summary by default. Use `--full` for explicit recipient and reply inspection. Older scripts expecting full data must add this flag on 0.8.21+.
+
+After successful combined upgrades, keep the two newest managed backups per Skill. Unverified legacy and modified directories are preserved.

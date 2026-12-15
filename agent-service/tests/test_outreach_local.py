@@ -252,7 +252,7 @@ def test_local_cli_dashboard_and_smtp(tmp_path, smtp_server):
                     expected_mailbox_id="ontologyplay",
                 )
             assert len(smtp_server.messages) == 1
-            actual = cli("outreach", "task", "get", task["id"])["data"]
+            actual = cli("outreach", "task", "get", task["id"], "--full")["data"]
             summary = cli("outreach", "task", "get", task["id"], "--summary")["data"]
             assert summary["state"] == "completed"
             assert summary["stats"] == actual["stats"]

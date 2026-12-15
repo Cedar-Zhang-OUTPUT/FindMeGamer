@@ -205,6 +205,15 @@ func runUpdateCheck(ctx context.Context, args []string, stdout, stderr io.Writer
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 {
 		return writeError(stderr, errors.New("invalid update check arguments"))
 	}
+	if os.Getenv("FMG_NO_AUTO_CLEANUP") != "1" {
+		root := storageRoot()
+		if info, err := os.Lstat(root); err == nil && info.IsDir() {
+			report, err := scanStorage(root, "auto", time.Now())
+			if err == nil && (report.Removed.Files > 0 || report.Errors > 0) {
+				emit(stderr, map[string]any{"fmg_storage_cleanup": report})
+			}
+		}
+	}
 	if err := emit(stdout, localUpdateInfo(ctx, *dir, *refresh)); err != nil {
 		return writeError(stderr, err)
 	}

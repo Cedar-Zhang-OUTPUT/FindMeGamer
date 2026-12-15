@@ -52,7 +52,7 @@ def initialize(root, appid, run):
                 raise ValueError("Workspace belongs to another game")
         else:
             atomic(path, {"schema_version": 1, "app_id": appid, "accounts": {}})
-        for relative in [f"runs/{run}/evidence", f"runs/{run}/matches", "outreach"]:
+        for relative in [f"runs/{run}/tmp", f"runs/{run}/raw", f"runs/{run}/evidence", f"runs/{run}/matches", "outreach"]:
             (root / relative).mkdir(parents=True, exist_ok=True)
     return {"root": str(root.resolve()), "app_id": appid, "run_id": run}
 

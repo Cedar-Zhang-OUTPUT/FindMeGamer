@@ -131,7 +131,7 @@ def test_dashboard_projects_delivery_only_and_preserves_drafts_and_safety(
             )
             assert json.loads(source.read_text()) == payload
         assert [json.loads(line) for line in calls.read_text().splitlines()] == [
-            ["outreach", "task", "get", "task"]
+            ["outreach", "task", "get", "task", "--full"]
         ]
     finally:
         process.terminate()

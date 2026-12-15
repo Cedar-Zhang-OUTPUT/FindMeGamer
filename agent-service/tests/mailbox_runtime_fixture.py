@@ -242,7 +242,7 @@ class Runtime:
         )
 
     def get(self, agent, task):
-        return self.data(self.run_cli(agent, ["outreach", "task", "get", task["id"]]))
+        return self.data(self.run_cli(agent, ["outreach", "task", "get", task["id"], "--full"]))
 
     def completed(self, agent, task, timeout=90):
         return until(

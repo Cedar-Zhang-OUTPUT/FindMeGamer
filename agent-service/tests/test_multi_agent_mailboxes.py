@@ -24,7 +24,7 @@ def test_two_agents_separate_tokens(mailbox_runtime):
     assert (a["mailbox_id"], b["mailbox_id"]) == ("alpha", "beta")
     for agent, task in (("a", b), ("b", a)):
         for args in (
-            ["outreach", "task", "get", task["id"]],
+            ["outreach", "task", "get", task["id"], "--full"],
             [
                 "outreach",
                 "task",

@@ -282,7 +282,7 @@ def test_cli_email_worker_restart(tmp_path, smtp_server):
             assert started.returncode == 0, started.stderr
         deadline = time.monotonic() + 35
         while time.monotonic() < deadline:
-            current = json.loads(cli("outreach", "task", "get", batch["id"]).stdout)[
+            current = json.loads(cli("outreach", "task", "get", batch["id"], "--full").stdout)[
                 "data"
             ]
             if current["state"] == "completed":
@@ -348,7 +348,7 @@ def test_cli_email_worker_restart(tmp_path, smtp_server):
         companion_processes[1], companion_outputs[1] = start_worker("resume", "mail")
         deadline = time.monotonic() + 50
         while time.monotonic() < deadline:
-            current = json.loads(cli("outreach", "task", "get", batch["id"]).stdout)[
+            current = json.loads(cli("outreach", "task", "get", batch["id"], "--full").stdout)[
                 "data"
             ]
             if current["stats"]["retry_sent"] == 1:

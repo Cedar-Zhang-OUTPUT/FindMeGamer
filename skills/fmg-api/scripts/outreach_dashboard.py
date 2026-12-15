@@ -85,7 +85,7 @@ def serve(task_id, executable, port=0):
                     if time.monotonic() - cache["at"] >= 5:
                         try:
                             command = subprocess.run(
-                                [executable, "outreach", "task", "get", task_id],
+                                [executable, "outreach", "task", "get", task_id, "--full"],
                                 capture_output=True,
                                 timeout=25,
                                 check=True,
