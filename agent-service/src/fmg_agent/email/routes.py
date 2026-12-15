@@ -136,6 +136,8 @@ class PreviewRequest(BaseModel):
 class ReplyPreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reply_id: str | None = Field(default=None, min_length=1, max_length=36)
+    folder: str | None = Field(default=None, min_length=1, max_length=512)
+    folder_id: str | None = Field(default=None, min_length=1, max_length=80)
     inbox_id: str | None = Field(default=None, min_length=1, max_length=80)
     sent_id: str | None = Field(default=None, min_length=1, max_length=80)
     message_id: str | None = Field(default=None, min_length=1, max_length=500)
@@ -153,15 +155,17 @@ class ReplyPreviewRequest(BaseModel):
     def source_choice(self):
         from .threading import valid_message_id
 
+        if (self.folder is None) != (self.folder_id is None):
+            raise ValueError("Select folder and folder_id together.")
         if (
             sum(
                 v is not None
-                for v in (self.reply_id, self.inbox_id, self.sent_id, self.message_id)
+                for v in (self.reply_id, self.inbox_id, self.sent_id, self.message_id, self.folder_id)
             )
             != 1
         ):
             raise ValueError(
-                "Select exactly one reply_id, inbox_id, sent_id or message_id."
+                "Select exactly one reply_id, inbox_id, sent_id, message_id or folder + folder_id."
             )
         if self.message_id is not None and not valid_message_id(self.message_id):
             raise ValueError(

@@ -292,7 +292,11 @@ def _find_message(client, settings, mailbox_id, target):
         folders.append(name)
     folders = list(dict.fromkeys(folders))
     if len(folders) > 32:
-        raise _error("thread", "lookup_incomplete", 409)
+        raise ApiError(
+            409,
+            "thread_lookup_incomplete",
+            "More than 32 folders. Use reply-preview --folder PATH --id ID with the folder message ID.",
+        )
     matches = []
     budget = 20
     for folder in folders:

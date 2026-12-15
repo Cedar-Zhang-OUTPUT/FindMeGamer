@@ -324,3 +324,25 @@ def test_incomplete_candidate_cannot_establish_uniqueness(mailbox_api):
     r = prepare(mailbox_api, {"message_id": "<parent@example.net>"})
     assert r.status_code == 409, r.text
     assert r.json()["error"]["code"] == "thread_lookup_incomplete"
+
+
+def test_direct_folder_reply(mailbox_api):
+    from fmg_agent.email.mail_management import wire
+
+    fake = mailbox_api[3]
+    fake.messages = {41: raw_mail()}
+    name = "INBOX/未回复"
+    selector = {"folder": name, "folder_id": ref(wire(name))}
+    assert prepare(mailbox_api, selector, reader=False).status_code == 403
+    for invalid in ({"folder": name}, {"folder_id": ref()}, dict(selector, inbox_id=ref())):
+        assert prepare(mailbox_api, invalid).status_code == 422
+    assert not fake.calls
+    r = prepare(mailbox_api, selector)
+    assert r.status_code == 201, r.text
+    m = r.json()["data"]["message"]
+    assert m["reply_context"]["source_folder"] == name
+    assert m["in_reply_to"] == "<parent@example.net>"
+    assert m["references"] == ["<root@example.net>", "<parent@example.net>"]
+    assert ("select", f'"{wire(name)}"', True) in fake.calls
+    assert all(c[0] in {"login", "select", "FETCH", "logout"} for c in fake.calls)
+    assert prepare(mailbox_api, dict(selector, folder_id=ref())).status_code >= 400

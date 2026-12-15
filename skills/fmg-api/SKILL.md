@@ -11,6 +11,10 @@ description: Use when calling the company fmg CLI for YouTube, X, Twitch, Steam,
 **Custom batch templates (0.8.12):** when explicitly requested, `outreach task create` accepts `custom_template` with `subject` and `text`, explicit `mailbox_id`, and each recipient’s `variables`. Omit registered template fields. Use `${name}` placeholders and `$$` for literal dollars; `body_format: "markdown"` is optional. Review all frozen drafts, then obtain approval for the exact revision before `task start --confirm`. Do not auto-start, replace campaign wording without permission, or recreate uncertain sends with a new key. Existing protection and pacing apply. Requires backend/CLI 0.8.12 or newer; see the fmg-api outreach reference for the JSON example.
 
 
+**Folder replies (0.8.22)** For known folders or `thread_lookup_incomplete`, use `fmg email folder read` to verify the original Message-ID and obtain its full folder-specific ID. Use `--folder` and `--id` together for a direct read-only lookup. After a move, read the destination again. Never pass a subfolder ID to `--inbox-id`. Check the preview recipient and In-Reply-To before requesting send approval.
+
+`fmg email reply-preview --mailbox liminal --folder 'INBOX/未回复' --id FOLDER_MESSAGE_ID --input reply.json`
+
 **Custom email (0.8.11):** for a user-requested new email to a specified recipient, use `email preview --input FILE` with explicit `mailbox_id`, `to`, `subject`, `text`, and optional `body_format: "markdown"`. Omit template fields/variables. Review the frozen sender, recipient and full content, then obtain approval and use `email send --preview-id ... --confirm --idempotency-key ...`. Existing mailbox protections and pacing still apply. Query the original key after disconnects; never automatically resend `unknown`. Use `reply-preview` for an existing conversation. Custom content does not authorize rewriting fixed campaign templates. Requires backend/CLI 0.8.11 or newer.
 
 

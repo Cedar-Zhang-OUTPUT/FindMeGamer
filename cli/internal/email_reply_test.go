@@ -169,13 +169,16 @@ func TestCustomNewMailRejectsMixedOrIncompleteContent(t *testing.T) {
 }
 
 func TestMailboxReplySources(t *testing.T) {
-	for _, field := range []string{"inbox", "sent", "message"} {
+	for _, field := range []string{"inbox", "sent", "message", "folder"} {
 		t.Run(field, func(t *testing.T) {
 			calls := 0
 			setup(t, func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				var body map[string]any
 				json.NewDecoder(r.Body).Decode(&body)
+				if field == "folder" && body["folder"] != "INBOX/未回复" {
+					t.Fatal(body)
+				}
 				if body[field+"_id"] != "source" || body["reply_id"] != nil {
 					t.Error(body)
 				}
@@ -185,6 +188,13 @@ func TestMailboxReplySources(t *testing.T) {
 			os.WriteFile(path, []byte(`{"text":"Approved","text_confirmed":true}`), 0600)
 			var out, err bytes.Buffer
 			args := []string{"email", "reply-preview", "--" + field + "-id", "source", "--mailbox", "liminal", "--input", path}
+			if field == "folder" {
+				args[2] = "--id"
+				if Run(args, strings.NewReader(""), &out, &err) != 2 {
+					t.Fatal("accepted incomplete pair")
+				}
+				args = append(args, "--folder", "INBOX/未回复")
+			}
 			if code := Run(args, strings.NewReader(""), &out, &err); code != 0 {
 				t.Fatalf("%d %s", code, err.String())
 			}

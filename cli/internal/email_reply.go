@@ -45,6 +45,8 @@ func runEmailReply(ctx context.Context, client *Client, args []string, out, diag
 	case "reply-preview":
 		input := flags.String("input", "", "JSON variables or explicitly confirmed custom text")
 		id := flags.String("reply-id", "", "server reply ID")
+		folder := flags.String("folder", "", "exact folder path")
+		folderID := flags.String("id", "", "message ID from email folder list/read")
 		inboxID := flags.String("inbox-id", "", "Inbox message ID")
 		sentID := flags.String("sent-id", "", "Sent message ID")
 		messageID := flags.String("message-id", "", "RFC Message-ID including angle brackets")
@@ -84,7 +86,19 @@ func runEmailReply(ctx context.Context, client *Client, args []string, out, diag
 			}
 			return nil
 		}
-		sources := map[string]string{"reply_id": *id, "inbox_id": *inboxID, "sent_id": *sentID, "message_id": *messageID}
+		if err := merge("folder", *folder, false); err != nil {
+			return writeError(diagnostics, err)
+		}
+		_, hasFolder := body["folder"]
+		if hasFolder || *folderID != "" || body["folder_id"] != nil {
+			if err := merge("folder", "", true); err != nil {
+				return writeError(diagnostics, err)
+			}
+			if err := merge("folder_id", *folderID, true); err != nil {
+				return writeError(diagnostics, err)
+			}
+		}
+		sources := map[string]string{"folder_id": *folderID, "reply_id": *id, "inbox_id": *inboxID, "sent_id": *sentID, "message_id": *messageID}
 		count := 0
 		for key, value := range sources {
 			if err := merge(key, value, false); err != nil {
@@ -99,7 +113,7 @@ func runEmailReply(ctx context.Context, client *Client, args []string, out, diag
 			}
 		}
 		if count != 1 {
-			return writeError(diagnostics, errors.New("select exactly one of --reply-id, --inbox-id, --sent-id or --message-id"))
+			return writeError(diagnostics, errors.New("select exactly one of --reply-id, --inbox-id, --sent-id, --message-id or --folder + --id"))
 		}
 		if _, custom := body["text"]; custom {
 			if *selection.template != "" || *selection.version != "" {

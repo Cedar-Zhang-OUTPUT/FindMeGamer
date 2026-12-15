@@ -297,9 +297,12 @@ Creation freezes the template and every rendered email; it does not send. Review
 
 ## Reply from Inbox, Sent or Message-ID (0.8.15)
 
-Use exactly one `--reply-id`, `--inbox-id`, `--sent-id` or `--message-id`, plus explicit `--mailbox`. New mailbox-wide sources require both email:read and email:send; legacy reply IDs retain token ownership checks.
+For known folders or `thread_lookup_incomplete`, use `fmg email folder read` to verify the original Message-ID and obtain its full folder-specific ID. Use `--folder` and `--id` together for a direct read-only lookup. After a move, read the destination again. Never pass a subfolder ID to `--inbox-id`. Check the preview recipient and In-Reply-To before requesting send approval.
+
+Use exactly one of `--folder PATH --id ID`, `--reply-id`, `--inbox-id`, `--sent-id` or `--message-id`, plus explicit `--mailbox`. New mailbox-wide sources require both email:read and email:send; legacy reply IDs retain token ownership checks.
 
 ```sh
+fmg email reply-preview --mailbox liminal --folder 'INBOX/未回复' --id FOLDER_MESSAGE_ID --input reply.json
 fmg email reply-preview --inbox-id INBOX_ID --mailbox liminal --input reply.json
 fmg email reply-preview --sent-id SENT_ID --mailbox second --input reply.json
 fmg email reply-preview --message-id '<parent@example.com>' --mailbox second --input reply.json

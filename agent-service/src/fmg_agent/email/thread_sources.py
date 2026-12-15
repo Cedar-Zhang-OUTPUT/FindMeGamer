@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from ..errors import ApiError
 from .folders import read_folder
+from .mail_management import wire
 from .models import EmailSend, EmailPreview
 from .inbox import EmailReply
 from .threading import valid_message_id
@@ -34,11 +35,14 @@ def mailbox_source(sessions, token_id, payload, registry):
     profile = registry.select(payload["mailbox_id"], allow_legacy=False)
     config = registry.settings_for(profile.id)
     kind = "sent" if payload.get("sent_id") else "inbox"
+    if payload.get("folder_id"):
+        kind = "folder"
     data = read_folder(
         config,
         profile.id,
         kind,
-        message_id=payload.get("sent_id") or payload.get("inbox_id"),
+        folder_name=wire(payload["folder"]) if kind == "folder" else None,
+        message_id=payload.get("folder_id") or payload.get("sent_id") or payload.get("inbox_id"),
         rfc_message_id=payload.get("message_id"),
     )
     record = data["message"]
@@ -193,10 +197,10 @@ def mailbox_source(sessions, token_id, payload, registry):
                     break
     context.update(
         source_kind="sent" if outgoing else "inbox",
-        source_folder=data["folder"],
+        source_folder=payload.get("folder") or data["folder"],
         source_mail_id=record["id"],
         source_selector=next(
-            k for k in ("inbox_id", "sent_id", "message_id") if payload.get(k)
+            k for k in ("inbox_id", "sent_id", "message_id", "folder_id") if payload.get(k)
         ),
         original_to=headers["To"],
         original_cc=headers["Cc"],

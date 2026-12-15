@@ -2,6 +2,10 @@
 
 Requires the corresponding upgraded backend and database migration. Read operations require `email:read`; mutations require the separately granted `email:manage` scope. Existing tokens do not gain management rights automatically. Folder operations do not send mail, release sending holds, or grant Key distribution permission.
 
+**Folder replies (0.8.22)** For known folders or `thread_lookup_incomplete`, use `fmg email folder read` to verify the original Message-ID and obtain its full folder-specific ID. Use `--folder` and `--id` together for a direct read-only lookup. After a move, read the destination again. Never pass a subfolder ID to `--inbox-id`. Check the preview recipient and In-Reply-To before requesting send approval.
+
+`fmg email reply-preview --mailbox liminal --folder 'INBOX/未回复' --id FOLDER_MESSAGE_ID --input reply.json`
+
 ## Read and organize
 
 ```sh
